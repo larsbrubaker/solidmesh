@@ -1,0 +1,4 @@
+{
+  "reason": "The removal converges 0.00052 mm^3 over the closed form (limit 34.145074 against 34.144553 at 192, 384 and 768 sides, order 1.99, uncertainty 0.00013), beyond tol plus the f32 floor (0.00011). The limits of the finer triples agree (34.14521 at 96/192/384); at 48, 96 and 192 the 6-segment run's higher-order terms put it at 34.14463 and it looked like a pass. end_face_at_an_angle_far_50 misses the same way, so the round's end against the angled face removes a little too much.",
+  "seen": "removed's converged limit misses the closed form"
+}

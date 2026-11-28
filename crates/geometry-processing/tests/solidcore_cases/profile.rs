@@ -3,7 +3,8 @@
 //! placements as row-vector matrices.
 //!
 //! Curves are flattened into INSCRIBED chords, `circle_sides` to a full turn (an arc gets its
-//! share, at least one chord), with every chord end on the exact curve. That is what makes the
+//! share, at least one chord, of the case's coarsest run and twice as many at each finer one),
+//! with every chord end on the exact curve. That is what makes the
 //! faceting's error the chord sagitta, `r * (1 - cos(pi / circle_sides))`, which the grading in
 //! `grade.rs` bounds against. Pieces that share end points (within `JOIN_DISTANCE`) are joined end
 //! to end, either way round, into loops; a polygon or a circle is a loop of its own.
@@ -21,20 +22,29 @@ pub fn v3(p: P3) -> Vector3 {
     Vector3::new(p[0], p[1], p[2])
 }
 
-/// The coarsest resolution's chords to a full turn; every finer one is this times a power of two.
-pub const BASE_CIRCLE_SIDES: usize = 48;
-
-/// The chords an arc of `sweep_degrees` gets at `circle_sides` to the full turn: its share of
-/// [`BASE_CIRCLE_SIDES`], rounded up, times `circle_sides / BASE_CIRCLE_SIDES`. Each finer run then
-/// halves every chord's angle exactly, which the Richardson extrapolation in `grade.rs` relies on
-/// (rounding each run's share up on its own would not: a 320 degree arc would get 43, 86 and 171).
-pub fn arc_chords(sweep_degrees: f64, circle_sides: usize) -> usize {
+/// The chords an arc of `sweep_degrees` gets at `circle_sides` to the full turn, in a case whose
+/// coarsest run chords a full turn into `base_circle_sides`: its share of `base_circle_sides`,
+/// rounded up, times `circle_sides / base_circle_sides`. Each finer run then halves every
+/// chord's angle exactly, which the Richardson extrapolation in `grade.rs` relies on (rounding
+/// each run's share up on its own would not: a 320 degree arc would get 43, 86 and 171).
+pub fn arc_chords(sweep_degrees: f64, circle_sides: usize, base_circle_sides: usize) -> usize {
     // `as` saturates; a sweep is at most a turn here, so the count is at most `circle_sides`.
-    let share = (BASE_CIRCLE_SIDES as f64 * sweep_degrees / 360.0).ceil() as usize;
-    share.max(1) * (circle_sides / BASE_CIRCLE_SIDES).max(1)
+    let share = (base_circle_sides as f64 * sweep_degrees / 360.0).ceil() as usize;
+    share.max(1) * (circle_sides / base_circle_sides).max(1)
 }
 
-fn arc_points(
+/// An arc's sweep in degrees, `start_deg` to `end_deg` counter-clockwise: more than zero and at
+/// most a full turn.
+pub fn sweep_of(start_deg: f64, end_deg: f64) -> f64 {
+    let mut sweep = end_deg - start_deg;
+    while sweep <= 0.0 {
+        sweep += 360.0;
+    }
+    sweep
+}
+
+/// The `chords + 1` points of an arc's inscribed chords, from `start_deg` through `sweep_deg`.
+pub fn arc_points(
     center: [f64; 2],
     radius: f64,
     start_deg: f64,
@@ -57,7 +67,11 @@ fn same_point(a: Vector2, b: Vector2) -> bool {
 }
 
 /// The profile's closed loops, in the plane's (u, v) coordinates, each without its closing point.
-pub fn flatten_profile(profile: &[Seg], circle_sides: usize) -> Result<Vec<Vec<Vector2>>, String> {
+pub fn flatten_profile(
+    profile: &[Seg],
+    circle_sides: usize,
+    base_circle_sides: usize,
+) -> Result<Vec<Vec<Vector2>>, String> {
     let mut loops = Vec::new();
     let mut open_pieces: Vec<Vec<Vector2>> = Vec::new();
     for seg in profile {
@@ -82,16 +96,13 @@ pub fn flatten_profile(profile: &[Seg], circle_sides: usize) -> Result<Vec<Vec<V
                 start_deg,
                 end_deg,
             } => {
-                let mut sweep = end_deg - start_deg;
-                while sweep <= 0.0 {
-                    sweep += 360.0;
-                }
+                let sweep = sweep_of(*start_deg, *end_deg);
                 open_pieces.push(arc_points(
                     *center,
                     *radius,
                     *start_deg,
                     sweep,
-                    arc_chords(sweep, circle_sides),
+                    arc_chords(sweep, circle_sides, base_circle_sides),
                 ));
             }
         }

@@ -12,18 +12,26 @@
 //! be graded on holds, and it also expects something a mesh cannot show); **unported**, naming the
 //! op solidmesh has no counterpart for and held in `solidcore_cases/unported.json`;
 //! **known-failing**, listed under `solidcore_cases/known_failing/` with why and what it does
-//! today (`known_failing.rs`), of which the untriaged ones are counted apart; or **fail**. Every
+//! today (`known_failing.rs`), of which the untriaged ones and the undecided ones (whose limit
+//! `grade.rs` could not tell from the closed form even at the finest resolution it may run,
+//! which may be a limit of the grading rather than a fault) are counted apart; **defined
+//! differently**, held by a person in `solidcore_cases/defined_differently.json` because the
+//! case grades a different definition of the operation than solidmesh's (`known_failing.rs`
+//! says what may be held and how), counted apart; or **fail**. Every
 //! pass with a volume expectation and a blend of its own is graded again with its last fillet or
 //! chamfer left out, and must then fail: that is the proof the grading sees the blend. The test
 //! fails when any case moves: no case is read at all, an unlisted case fails, a listed one passes
-//! or fails differently ("unlist it"), the unported set changes, a listed case no longer exists,
-//! or a case is lost by the runner. It
+//! or fails differently ("unlist it"), the unported set changes, a held case passes, has an issue
+//! other than a closed-form volume or removal miss, or reads differently, a listed or held case
+//! no longer exists, or a case is lost by the runner. It
 //! prints one line per case and the totals, and with `SOLIDCORE_CASES_RESULTS=<path>` also writes
 //! every row (key, status, seen, detail; an unported row's `seen` is its op) as JSON there, which
 //! the sync tool reads.
 
 #[path = "solidcore_cases/case_file.rs"]
 mod case_file;
+#[path = "solidcore_cases/float_floor.rs"]
+mod float_floor;
 #[path = "solidcore_cases/grade.rs"]
 mod grade;
 #[path = "solidcore_cases/known_failing.rs"]
@@ -36,13 +44,15 @@ mod mesh_measurements;
 mod profile;
 #[path = "solidcore_cases/replay.rs"]
 mod replay;
+#[path = "solidcore_cases/resolutions.rs"]
+mod resolutions;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use case_file::{pinned_fixtures, read_fixture, Case};
-use grade::{grade, Graded};
-use known_failing::{is_untriaged, read_known_failing, read_unported};
+use grade::{grade, is_closed_form_miss, is_undecided, Graded};
+use known_failing::{is_untriaged, read_defined_differently, read_known_failing, read_unported};
 
 /// One row of the table: printed, and kept for the results file.
 fn row(rows: &mut Vec<serde_json::Value>, status: &str, key: &str, seen: &str, detail: &str) {
@@ -137,10 +147,12 @@ fn solidcore_fillet_and_chamfer_cases_hold_their_outcomes() {
     }
     let mut listed = read_known_failing().unwrap_or_else(|e| panic!("{e}"));
     let mut held_unported = read_unported().unwrap_or_else(|e| panic!("{e}"));
+    let mut held_different = read_defined_differently().unwrap_or_else(|e| panic!("{e}"));
     let outcomes = run_all(&cases);
 
     let (mut passed, mut partly, mut failed, mut known, mut untriaged, mut unported) =
         (0, 0, 0, 0, 0, 0);
+    let (mut different, mut undecided) = (0, 0);
     let mut moved: Vec<String> = Vec::new();
     let mut rows: Vec<serde_json::Value> = Vec::new();
     if cases.is_empty() {
@@ -150,6 +162,29 @@ fn solidcore_fillet_and_chamfer_cases_hold_their_outcomes() {
         let key = case.key();
         let entry = listed.remove(&key);
         let held_op = held_unported.remove(&key);
+        let held = held_different.remove(&key);
+        if let Some(held) = &held {
+            if held.reason.trim().is_empty() {
+                moved.push(format!(
+                    "{key} is held as defined differently with no reason: say why"
+                ));
+            }
+            if entry.is_some() {
+                moved.push(format!(
+                    "{key} is both listed as known-failing and held as defined differently: keep \
+                     one"
+                ));
+            }
+            match outcome {
+                Outcome::Pass { .. } => moved.push(format!(
+                    "{key} is held as defined differently but passes now: unlist it"
+                )),
+                Outcome::Unported(op) => moved.push(format!(
+                    "{key} is held as defined differently but is unported ({op}): unlist it"
+                )),
+                Outcome::Failing(_) | Outcome::Lost => {}
+            }
+        }
         if entry.as_ref().is_some_and(|e| e.reason.trim().is_empty()) {
             moved.push(format!(
                 "{key} is listed as known-failing with no reason: say what goes wrong"
@@ -212,6 +247,40 @@ fn solidcore_fillet_and_chamfer_cases_hold_their_outcomes() {
                     )),
                 }
             }
+            Outcome::Failing(graded) if held.is_some() => {
+                let seen = graded.issues.join("; ");
+                let others: Vec<&str> = graded
+                    .issues
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|issue| !is_closed_form_miss(issue))
+                    .collect();
+                let held_seen = held.as_ref().map_or("", |held| held.seen.as_str());
+                if !others.is_empty() {
+                    failed += 1;
+                    row(&mut rows, "FAIL", &key, &seen, &graded.detail);
+                    moved.push(format!(
+                        "{key} is held as defined differently but also: {}",
+                        others.join("; ")
+                    ));
+                } else if held_seen == seen {
+                    different += 1;
+                    row(
+                        &mut rows,
+                        "defined differently",
+                        &key,
+                        &seen,
+                        &graded.detail,
+                    );
+                } else {
+                    failed += 1;
+                    row(&mut rows, "FAIL", &key, &seen, &graded.detail);
+                    moved.push(format!(
+                        "{key} is held as defined differently as \"{held_seen}\", now \"{seen}\": \
+                         rewrite its entry"
+                    ));
+                }
+            }
             Outcome::Failing(graded) => {
                 let seen = graded.issues.join("; ");
                 match entry {
@@ -219,6 +288,9 @@ fn solidcore_fillet_and_chamfer_cases_hold_their_outcomes() {
                         if is_untriaged(&entry) {
                             untriaged += 1;
                             row(&mut rows, "untriaged", &key, &seen, &graded.detail);
+                        } else if is_undecided(&seen) {
+                            undecided += 1;
+                            row(&mut rows, "undecided", &key, &seen, &graded.detail);
                         } else {
                             known += 1;
                             row(&mut rows, "known-failing", &key, &seen, &graded.detail);
@@ -252,9 +324,15 @@ fn solidcore_fillet_and_chamfer_cases_hold_their_outcomes() {
             "{key} is held as unported but no such case exists: take it out of unported.json"
         ));
     }
+    for key in held_different.keys() {
+        moved.push(format!(
+            "{key} is held as defined differently but no such case exists: unlist it"
+        ));
+    }
     println!(
         "{} cases: {passed} pass, {partly} partly graded, {failed} fail, {known} known-failing, \
-         {untriaged} untriaged, {unported} unported ({:.1} s)",
+         {untriaged} untriaged, {undecided} undecided, {different} defined differently, \
+         {unported} unported ({:.1} s)",
         cases.len(),
         started.elapsed().as_secs_f64()
     );

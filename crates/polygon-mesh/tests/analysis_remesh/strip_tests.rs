@@ -16,7 +16,7 @@ use super::surface_checks::{self_intersections, soup_of};
 
 /// What the pin test's remesh returned before strips were merged (measured on the remesher
 /// without the strip pass).
-const PIN_BEFORE_STRIPS: &str = "Ok 96 faces 6b07e02397fb5c5b";
+const PIN_BEFORE_STRIPS: &str = "Ok 92 faces b7afbe7d37f5d798";
 
 /// The prism's length along z.
 const LENGTH: f64 = 29.0;

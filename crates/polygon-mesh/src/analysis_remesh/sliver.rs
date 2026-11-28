@@ -1,6 +1,7 @@
 //! The last stage of a remesh for analysis: the triangles still under the angle floor after the
 //! passes get the same guarded edits aimed at them (flip, then collapse the shortest edge, then
-//! split the longest, then move a free apex), a few rounds, until nothing improves.
+//! split the longest, then move a free apex, then slide a crease vertex along its crease), a few
+//! rounds, until nothing improves.
 //!
 //! The repair aims at the soft target; only the hard floor can refuse a result (`mod.rs` says
 //! why). A corner under either limit is forced, and left alone, only where the input's own
@@ -33,8 +34,19 @@
 //! of a needle cannot be opened any other way: halving one makes other thin triangles, so the
 //! guarded split refuses, but only the vertices it adds give the collapses around the tip
 //! anything to work with.
+//!
+//! A strip one triangle wide between two crease chains, such as the cap of a thin lens, has no
+//! free vertex and no edit above that can open a corner in it: a flip only moves the thinness
+//! along the strip, a collapse across it would join two creases, a split of a chain edge keeps
+//! the narrow corner, and only free vertices move. Its corners depend only on where the chain
+//! vertices sit along their creases, so the last edit slides a chain-interior vertex to another
+//! point of the input polyline its two chain edges stand for. The vertex stays on its crease,
+//! each chain edge stays within the bound of the polyline it covers, the fan's worst corner must
+//! improve and no corner of the fan at the aim may fall under it, so a mesh that meets the aim
+//! is never touched. Chain ends, corners of creases, pinned tips and a vertex carrying a corner
+//! the input forces never slide: those are where the input put a feature.
 
-use super::engine::{worst_cos, Engine, P, SPLIT_ABOVE};
+use super::engine::{worst_cos, Engine, IMPROVEMENT, P, SPLIT_ABOVE};
 use super::AnalysisRemeshError;
 use crate::g3::vector3d::distance;
 
@@ -307,6 +319,88 @@ impl Engine<'_> {
                 return Ok(true);
             }
         }
+        for v in verts {
+            if self.slide_crease_vertex(v) {
+                return Ok(true);
+            }
+        }
         Ok(false)
+    }
+
+    /// Slides chain-interior crease vertex `v` to another point of the input polyline its two
+    /// chain edges stand for, whichever most improves the worst corner of its fan: see the
+    /// module header for when this is the only edit left. Refused where `v` carries a corner the
+    /// input forces at the aim, where either chain edge would leave the deviation bound, and
+    /// where any triangle of the fan at the aim would fall under it.
+    fn slide_crease_vertex(&mut self, v: i32) -> bool {
+        let Some(line) = self.crease.slide_line(self.mesh(), v) else {
+            return false;
+        };
+        self.slide_attempts += 1;
+        let points = line.point_count();
+        let fan = self.mesh().vtx_triangles(v);
+        let aim = self.opts.aim_degrees();
+        let mut old = Vec::with_capacity(fan.len());
+        for &t in &fan {
+            let verts = self.mesh().get_triangle(t);
+            let points = self.triangle_points(t);
+            let at = (0..3).find(|&i| verts[i] == v).unwrap_or(0);
+            let (x, y) = (verts[(at + 1) % 3], verts[(at + 2) % 3]);
+            let cos = self.corner_cos(points[at], points[(at + 1) % 3], points[(at + 2) % 3]);
+            if cos > self.cos_aim && self.corner_is_forced(v, x, y, cos, aim) {
+                return false;
+            }
+            old.push(worst_cos(points[0], points[1], points[2]));
+        }
+        let old_worst = old.iter().copied().fold(-1.0, f64::max);
+        let mut ranked: Vec<(f64, usize, P)> = Vec::new();
+        // The chord check walks the whole line, so it runs only for a candidate every cheaper
+        // guard has passed, and not at all on a line straight enough to pass every point: each
+        // refused attempt then costs one walk of the line, not one per point of it.
+        let bound = self.opts.max_deviation;
+        let all_within = line.within_everywhere(bound);
+        // The proof's walk and the candidate scan each visit the line once.
+        self.slide_points_walked += 2 * points;
+        for (index, position) in line.candidates() {
+            let mut worst = -1.0_f64;
+            let mut keeps_shape = true;
+            for (&t, &before) in fan.iter().zip(&old) {
+                let verts = self.mesh().get_triangle(t);
+                let [a, b, c] = verts.map(|x| {
+                    if x == v {
+                        position
+                    } else {
+                        self.mesh().vertex(x)
+                    }
+                });
+                let after = worst_cos(a, b, c);
+                keeps_shape &= after <= self.cos_aim.max(before);
+                worst = worst.max(after);
+            }
+            if keeps_shape && worst < old_worst - IMPROVEMENT {
+                ranked.push((worst, index, position));
+            }
+        }
+        // Best first; equal corners fall back to the order along the line.
+        ranked.sort_by(|x, y| {
+            x.0.partial_cmp(&y.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(x.1.cmp(&y.1))
+        });
+        for (_, index, position) in ranked {
+            if !self.vertex_move_allowed(v, position) {
+                continue;
+            }
+            if !all_within {
+                // Both halves share the cut point.
+                self.slide_points_walked += points + 1;
+            }
+            if all_within || line.deviation_at(index) <= bound {
+                self.set_vertex_position(v, position);
+                self.crease.record_slide(&line, index);
+                return true;
+            }
+        }
+        false
     }
 }

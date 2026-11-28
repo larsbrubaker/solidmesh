@@ -5,16 +5,19 @@
 # It takes solidcore's fixtures/solidcraft/ at that commit (read straight from git objects, so
 # the checkout's working tree is never touched), and the `sync_solidcore_cases` example does the
 # file work: copy in the files that are new or changed and hold a fillet or chamfer case, delete
-# the vendored files gone upstream with their known-failing and unported entries, and rewrite
-# pin.json. It refuses an upstream with no case files, a sync that would remove more than half the
-# vendored files (unless --allow-mass-removal) and file or case names that are not plain. Then the
-# `solidcore_cases` test runs and writes its results as JSON (SOLIDCORE_CASES_RESULTS), and the
-# example writes an `untriaged: ...` known-failing entry for each new or changed case that fails
-# (a changed case keeps its old reason after the note), removes the entry of each listed case that
-# now passes and holds the unported cases. A last run of the test shows the result. The report
-# (files and cases added, changed and removed; newly passing; newly failing, untriaged; unported
-# ops) is printed, and with --report also written as JSON for an automated weekly run. The
-# example's state and the run's results stay in a temporary folder removed on exit. Nothing from
+# the vendored files gone upstream with their known-failing, unported and defined-differently
+# entries, and rewrite pin.json. It refuses an upstream with no case files, a sync that would
+# remove more than half the vendored files (unless --allow-mass-removal) and file or case names
+# that are not plain. Then the `solidcore_cases` test runs and writes its results as JSON
+# (SOLIDCORE_CASES_RESULTS), and the example writes an `untriaged: ...` known-failing entry for
+# each new or changed case that fails (a changed case keeps its old reason after the note, and a
+# changed case held as defined differently leaves defined_differently.json with its held reason
+# kept the same way), removes the entry of each listed case that now passes, and holds the
+# unported cases. It never adds to defined_differently.json, which only a person writes. A last
+# run of the test shows the result. The report (files and cases added, changed and removed; newly
+# passing; newly failing, untriaged; no longer held as defined differently; unported ops) is
+# printed, and with --report also written as JSON for an automated weekly run. The example's
+# state and the run's results stay in a temporary folder removed on exit. Nothing from
 # solidcore is run: its files are only read.
 #
 # Usage, from anywhere (Git Bash on Windows):

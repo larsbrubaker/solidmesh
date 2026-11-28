@@ -34,6 +34,7 @@ use solidmesh::{bevel_part, pick, BevelPartRequest, BevelPickData, BevelSelectio
 use crate::case_file::{Built, Case, MirrorAxis, Step};
 use crate::mesh_measurements::signed_volume;
 use crate::profile::{arc_chords, flatten_profile, frame_onto, place, plane_frame, rotated, v3};
+use crate::resolutions::clean_distance_units;
 
 /// The bend threshold the picks and the bevel read the part at (degrees): a faceted wall's facet
 /// joins at the resolutions here turn 7.5 degrees or less and are not edges; a box's are.
@@ -46,6 +47,9 @@ pub struct Resolution {
     pub circle_sides: usize,
     /// The bevel's segments (its `segments`, per quarter turn of a round).
     pub bevel_segments: i32,
+    /// The case's coarsest run's `circle_sides`, which an arc's share of chords is taken from
+    /// (`profile::arc_chords`).
+    pub base_circle_sides: usize,
 }
 
 /// The bevel's refusal of a step: its id and the advisory codes it gave.
@@ -78,15 +82,16 @@ pub struct Replay {
     /// or a later step that reuses the output id, cannot change what is measured. NaN where the
     /// source could not be read; `None` until that step has built.
     pub last_blend_change: Option<f64>,
-    /// Each extrusion of a curved outline whose mesh kept fewer outline vertices than it was
-    /// given: the step, how many were lost and how many were asked for.
+    /// Each extrusion or revolve whose mesh has no vertex at some outline point farther from the
+    /// built outline than the clean distance: the step, how many such points were lost and how
+    /// many were asked for.
     pub lost_outline_vertices: Vec<(String, usize, usize)>,
 }
 
 /// A point's place on the outline grid (`DEFAULT_SCALING` units per mm, 1 µm), rounded half to
 /// even as `outline_to_mesh` snaps it. A mesh vertex the outline code placed is exactly such a
 /// point stored in f32, which reads back to the same integer for any part under a few metres.
-fn grid_key(x: f64, y: f64) -> (i64, i64) {
+pub fn grid_key(x: f64, y: f64) -> (i64, i64) {
     // `as` saturates, which only an absurd coordinate reaches.
     (
         (x * DEFAULT_SCALING).round_ties_even() as i64,
@@ -94,35 +99,77 @@ fn grid_key(x: f64, y: f64) -> (i64, i64) {
     )
 }
 
-/// How many of the outline's points the built mesh has no vertex at, and how many were checked.
-/// Each point is snapped to the grid and looked up among `kept` (the mesh's vertices in the
-/// outline's own plane); a point already collinear with its neighbours in the input is skipped,
-/// since dropping it changes nothing. `extrude_contours` and `revolve_contours` drop points that
-/// fall collinear on the 1 µm grid, which on a small circle at a fine resolution turns the polygon
-/// asked for into a coarser one; such a run cannot stand for the resolution it claims. Matching
-/// points one by one, rather than counting vertices, neither flags an outline whose own collinear
-/// points were merged nor misses a loss that crossing points added back.
+/// How many of the outline's points the built mesh lost, and how many were asked for. Each point
+/// is snapped to the grid and looked up among `kept` (the mesh's vertices in the outline's own
+/// plane). One without a vertex is lost only where it lies farther than the clean distance
+/// (`resolutions::clean_distance_units`, for `sized_by`'s bounds, the polygons the outline code
+/// cleans) from the chord between the nearest kept points either side of it, which is the edge
+/// the built outline has there; a loop with no point kept is lost whole. Within that distance
+/// the outline code merged the point by contract: its clean bounds the change to the curve
+/// tolerance. Matching points one by one, rather than counting vertices, neither flags an
+/// outline whose own collinear points were merged nor misses a loss that crossing points added
+/// back.
 fn lost_outline_vertices(
     kept: &HashSet<(i64, i64)>,
     loops: &[Vec<Vector2>],
+    sized_by: &[Vec<Vector2>],
 ) -> Option<(usize, usize)> {
+    let keys: Vec<Vec<(i64, i64)>> = loops
+        .iter()
+        .map(|l| l.iter().map(|p| grid_key(p.x, p.y)).collect())
+        .collect();
+    let clean = clean_distance_units(grid_size(sized_by));
     let (mut lost, mut checked) = (0, 0);
-    for points in loops {
+    for points in &keys {
         let n = points.len();
-        for i in 0..n {
-            let (before, at, after) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
-            let (a, b) = (at - before, after - at);
-            let turn = a.x * b.y - a.y * b.x;
-            if turn.abs() <= 1e-9 * a.length() * b.length() {
+        checked += n;
+        let is_kept: Vec<bool> = points.iter().map(|p| kept.contains(p)).collect();
+        if !is_kept.contains(&true) {
+            lost += n;
+            continue;
+        }
+        for i in (0..n).filter(|&i| !is_kept[i]) {
+            let before = (1..n).map(|k| (i + n - k) % n).find(|&j| is_kept[j]);
+            let after = (1..n).map(|k| (i + k) % n).find(|&j| is_kept[j]);
+            let (Some(before), Some(after)) = (before, after) else {
                 continue;
-            }
-            checked += 1;
-            if !kept.contains(&grid_key(at.x, at.y)) {
+            };
+            if grid_distance_to_segment(points[i], points[before], points[after]) > clean {
                 lost += 1;
             }
         }
     }
     (lost > 0).then_some((lost, checked))
+}
+
+/// The larger side of the snapped polygons' bounds in mm, as `get_corrected_winding` sizes its
+/// clean.
+fn grid_size(loops: &[Vec<Vector2>]) -> f64 {
+    let (mut low, mut high) = ([i64::MAX; 2], [i64::MIN; 2]);
+    for point in loops.iter().flatten() {
+        let (x, y) = grid_key(point.x, point.y);
+        low = [low[0].min(x), low[1].min(y)];
+        high = [high[0].max(x), high[1].max(y)];
+    }
+    if low[0] > high[0] {
+        return 0.0;
+    }
+    // Grid spans of a case's profiles are far inside f64's exact integers.
+    (high[0] - low[0]).max(high[1] - low[1]) as f64 / DEFAULT_SCALING
+}
+
+/// The distance, in grid units, from `p` to the segment from `a` to `b`.
+fn grid_distance_to_segment(p: (i64, i64), a: (i64, i64), b: (i64, i64)) -> f64 {
+    let f = |q: (i64, i64)| Vector2::new(q.0 as f64, q.1 as f64);
+    let (p, a, b) = (f(p), f(a), f(b));
+    let along = b - a;
+    let length_squared = along.dot(along);
+    let t = if length_squared > 0.0 {
+        ((p - a).dot(along) / length_squared).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (p - (a + along * t)).length()
 }
 
 /// The grid keys of an extrusion's vertices, in the outline's (x, y) plane.
@@ -280,7 +327,7 @@ pub fn replay(
     resolution: Resolution,
     skip_last_blend: bool,
 ) -> Result<Replay, String> {
-    let sides = resolution.circle_sides;
+    let (sides, base) = (resolution.circle_sides, resolution.base_circle_sides);
     let mut replay = Replay::default();
     let last_blend = case.steps.iter().rposition(|step| {
         matches!(
@@ -313,9 +360,11 @@ pub fn replay(
                         radius: *radius,
                     }],
                     sides,
+                    base,
                 )?;
                 let mut mesh = extrude_contours(&contour, *height).map_err(|e| format!("{e:?}"))?;
-                if let Some((lost, asked)) = lost_outline_vertices(&extruded_keys(&mesh), &contour)
+                if let Some((lost, asked)) =
+                    lost_outline_vertices(&extruded_keys(&mesh), &contour, &contour)
                 {
                     replay.lost_outline_vertices.push((id.clone(), lost, asked));
                 }
@@ -330,10 +379,12 @@ pub fn replay(
                 plane,
                 origin,
             } => {
-                let loops = flatten_profile(profile, sides)?;
+                let loops = flatten_profile(profile, sides, base)?;
                 let mut mesh =
                     extrude_contours(&loops, distance.abs()).map_err(|e| format!("{e:?}"))?;
-                if let Some((lost, asked)) = lost_outline_vertices(&extruded_keys(&mesh), &loops) {
+                if let Some((lost, asked)) =
+                    lost_outline_vertices(&extruded_keys(&mesh), &loops, &loops)
+                {
                     replay.lost_outline_vertices.push((id.clone(), lost, asked));
                 }
                 let (u, v, n) = plane_frame(*plane);
@@ -350,7 +401,7 @@ pub fn replay(
                 axis_dir,
                 angle_deg,
             } => {
-                let loops = flatten_profile(profile, sides)?;
+                let loops = flatten_profile(profile, sides, base)?;
                 let (u, v, _) = plane_frame(*plane);
                 let p0 = v3(*axis_point);
                 let a = Vector3::normalized(v3(*axis_dir));
@@ -379,7 +430,7 @@ pub fn replay(
                             .collect()
                     })
                     .collect();
-                let steps = arc_chords(*angle_deg, sides) as i32;
+                let steps = arc_chords(*angle_deg, sides, base) as i32;
                 let mut mesh =
                     revolve_contours(&contours, steps, 0.0, angle_deg.to_radians(), true)
                         .map_err(|e| format!("{e:?}"))?;
@@ -388,7 +439,8 @@ pub fn replay(
                     .iter()
                     .map(|l| l.iter().map(|p| Vector2::new(p.x.abs(), p.y)).collect())
                     .collect();
-                if let Some((lost, asked)) = lost_outline_vertices(&revolved_keys(&mesh), &mirrored)
+                if let Some((lost, asked)) =
+                    lost_outline_vertices(&revolved_keys(&mesh), &mirrored, &contours)
                 {
                     replay.lost_outline_vertices.push((id.clone(), lost, asked));
                 }

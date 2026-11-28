@@ -1,0 +1,4 @@
+{
+  "reason": "The corner rounds, built at the size the bevel reports as their largest fit, do not converge to the closed form. Refined to 192, 384 and 768 segments' worth of chords (24, 48 and 96 bevel segments per quarter turn), the limit is 0.50 mm^3 over the closed form (4192.435 against 4191.932, order 1.90) where the runs' own uncertainty allows 0.18; at 48, 96 and 192 it read 0.83 under with an uncertainty of 4.29, so the coarser runs could not tell. The blend at its fit size is not the solid the case describes.",
+  "seen": "volume's converged limit misses the closed form"
+}

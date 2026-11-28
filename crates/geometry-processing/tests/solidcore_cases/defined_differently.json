@@ -1,0 +1,38 @@
+{
+  "851-knife-edge-blends/chamfer_knife_edge_0_5_corner_first": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form; removed's allowance is not small next to the blend's own change"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_0_5_cut_from_a_box": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form; removed's allowance is not small next to the blend's own change"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_0_5_plate_first": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form; removed's allowance is not small next to the blend's own change"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_2_corner_first": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_2_cut_from_a_box": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_2_plate_first": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_5_corner_first": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_5_cut_from_a_box": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form"
+  },
+  "851-knife-edge-blends/chamfer_knife_edge_5_plate_first": {
+    "reason": "The chamfered edge is the knife edge where the part's arc wall (radius 21) runs out tangentially into the flat back face. solidcore's chamfer of distance d joins the two points where a ball of radius d wedged into that cusp touches the arc wall and the flat face; in a cusp that ball sits far back from the edge, so its chamfer is far wider than solidmesh's, which is an equal setback of d along each face, as CAD users expect. The closed form is the area solidcore's chamfer takes off the cusp, so solidmesh's much smaller chamfer removes far less (at d 0.5 so little that the runs' allowance is not small next to it). The two define the chamfer differently; not a solidmesh fault.",
+    "seen": "removed's converged limit misses the closed form"
+  }
+}

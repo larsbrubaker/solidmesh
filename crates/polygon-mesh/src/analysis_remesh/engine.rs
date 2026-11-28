@@ -39,7 +39,7 @@ const SMOOTH_STEP: f64 = 0.5;
 const MIN_NORMAL_DOT: f64 = 0.2;
 /// The margin by which a local worst must improve to count as an improvement, so a change that
 /// only re-rounds an equal shape cannot keep the sliver pass going.
-const IMPROVEMENT: f64 = 1e-9;
+pub(super) const IMPROVEMENT: f64 = 1e-9;
 /// Edits between cancel checks: the check is an atomic read, but a pass makes tens of thousands
 /// of edits and only needs to notice a cancel promptly.
 const CANCEL_STRIDE: u32 = 256;
@@ -153,6 +153,9 @@ pub(super) struct Engine<'a> {
     /// Sliver-repair edits left before the repair stops: a work budget, so it can never chase a
     /// corner forever.
     pub(super) repair_edits_left: Option<usize>,
+    /// Crease-vertex slides the repair tried, and the polyline points they visited (`sliver`).
+    pub(super) slide_attempts: usize,
+    pub(super) slide_points_walked: usize,
     guard_bound: f64,
     since_cancel_check: u32,
 }
@@ -183,6 +186,8 @@ impl<'a> Engine<'a> {
             cos_aim: libm::cos(opts.aim_degrees().to_radians()),
             input_positions,
             repair_edits_left: None,
+            slide_attempts: 0,
+            slide_points_walked: 0,
             guard_bound: opts.max_deviation * GUARD_FRACTION,
             since_cancel_check: 0,
         }

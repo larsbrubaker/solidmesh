@@ -2,10 +2,11 @@
 //! for each, the polyline of original crease points it stands for and the input crease segment
 //! each polyline piece came from. A crease edge may be split (the new vertex goes on the
 //! polyline) or merged with its neighbour along the chain when the chord stays within the
-//! deviation bound, so a crease is never lost and a coarsened chain is always checked against
-//! the original crease rather than its last approximation. Survival is read off these chains:
-//! each input segment is counted by the chain edges that carry it, in time linear in the
-//! polylines, with no search of unrelated creases.
+//! deviation bound, and a chain-interior vertex may slide to another point of the polyline its
+//! two chain edges cover (`sliver` says when), so a crease is never lost and a coarsened chain is
+//! always checked against the original crease rather than its last approximation. Survival is
+//! read off these chains: each input segment is counted by the chain edges that carry it, in
+//! time linear in the polylines, with no search of unrelated creases.
 //!
 //! A crease is measured only between two faces whose normals are their own: the thin faces that
 //! have none were taken out before the net was built (`clean`), so nothing here stands in for
@@ -348,6 +349,48 @@ impl CreaseNet {
             .insert(k, if k.0 == a { span } else { span.reversed() });
     }
 
+    /// The polyline a chain-interior vertex `v` may slide along: its two chain edges joined,
+    /// from the chain neighbour of lower id across `v` to the other. `None` for a vertex that is
+    /// not inside a chain (a corner of creases, a chain end) or is pinned, since those are where
+    /// the input put a feature.
+    pub(super) fn slide_line(&self, mesh: &DMesh3, v: i32) -> Option<SlideLine> {
+        if self.degree(v) != 2 || self.pinned.get(v as usize).copied().unwrap_or(false) {
+            return None;
+        }
+        let mut ends: Vec<i32> = mesh
+            .vtx_vertices(v)
+            .into_iter()
+            .filter(|&n| self.has(v, n))
+            .collect();
+        ends.sort_unstable();
+        let &[prev, next] = ends.as_slice() else {
+            return None;
+        };
+        let mut span = self.oriented(prev, v)?;
+        let at = span.points.len() - 1;
+        let second = self.oriented(v, next)?;
+        span.points.pop();
+        span.points.extend(second.points);
+        span.segments.extend(second.segments);
+        Some(SlideLine {
+            prev,
+            vertex: v,
+            next,
+            span,
+            at,
+        })
+    }
+
+    /// Replaces the two chain edges of `line`'s vertex with the polyline cut at point `index`,
+    /// where the vertex now sits.
+    pub(super) fn record_slide(&mut self, line: &SlideLine, index: usize) {
+        let (first, second) = line.halves(index);
+        self.spans.remove(&key(line.prev, line.vertex));
+        self.spans.remove(&key(line.vertex, line.next));
+        self.insert_oriented(line.prev, line.vertex, first);
+        self.insert_oriented(line.vertex, line.next, second);
+    }
+
     /// The other end of the crease chain at chain-interior `v`, past the edge to `from`.
     pub(super) fn chain_neighbour(&self, mesh: &DMesh3, v: i32, from: i32) -> Option<i32> {
         if self.degree(v) != 2 {
@@ -356,6 +399,99 @@ impl CreaseNet {
         mesh.vtx_vertices(v)
             .into_iter()
             .find(|&n| n != from && self.has(v, n))
+    }
+}
+
+/// The share of the bound [`SlideLine::within_everywhere`] leaves for the rounding of the
+/// per-point check it stands in for, so the two can never disagree.
+const WITHIN_EVERYWHERE_MARGIN: f64 = 1e-6;
+
+/// The original polyline under a chain-interior vertex's two chain edges, and where the vertex
+/// sits in it: the places a slide may put the vertex while the chain stays on its crease.
+pub(super) struct SlideLine {
+    prev: i32,
+    vertex: i32,
+    next: i32,
+    span: Span,
+    at: usize,
+}
+
+impl SlideLine {
+    /// How many points the line holds, both chain neighbours included.
+    pub(super) fn point_count(&self) -> usize {
+        self.span.points.len()
+    }
+
+    /// The polyline points strictly between the two chain neighbours other than the vertex's
+    /// own, with their indices, in order along the line.
+    pub(super) fn candidates(&self) -> impl Iterator<Item = (usize, [f64; 3])> + '_ {
+        let last = self.span.points.len() - 1;
+        (1..last)
+            .filter(move |&i| i != self.at)
+            .map(move |i| (i, self.span.points[i]))
+    }
+
+    /// Whether the vertex could sit at any point of the line with both chain edges within
+    /// `bound`, proved in one walk of the line rather than one per point. With `L` the chord
+    /// from the first point to the last, every point at distance at most `R` from `L`, and the
+    /// points' projections on `L` strictly increasing, the chord from the first point to any
+    /// point `j` passes within `R` of each earlier point's projection (scaling `j`'s offset from
+    /// `L` by at most 1), so no point is farther than `2R` from it; the same holds for the chord
+    /// from `j` to the last point. `2R` under the bound, less a margin for rounding, therefore
+    /// passes every candidate the per-point check would. A line that is not straight enough
+    /// proves nothing, and the caller checks each point it would use.
+    pub(super) fn within_everywhere(&self, bound: f64) -> bool {
+        let points = &self.span.points;
+        let (first, last) = (points[0], points[points.len() - 1]);
+        let chord = sub(last, first);
+        let chord_len_sq = dot(chord, chord);
+        if chord_len_sq <= 0.0 {
+            return false;
+        }
+        let mut previous = 0.0;
+        let mut farthest = 0.0_f64;
+        for &p in &points[1..points.len() - 1] {
+            let t = dot(sub(p, first), chord) / chord_len_sq;
+            if t <= previous || t >= 1.0 {
+                return false;
+            }
+            previous = t;
+            let on_chord = [
+                first[0] + chord[0] * t,
+                first[1] + chord[1] * t,
+                first[2] + chord[2] * t,
+            ];
+            farthest = farthest.max(distance(p, on_chord));
+        }
+        let size = [first, last]
+            .iter()
+            .flat_map(|p| p.iter())
+            .fold(0.0_f64, |m, c| m.max(c.abs()));
+        let rounding = bound * WITHIN_EVERYWHERE_MARGIN + size * 64.0 * f64::EPSILON;
+        2.0 * farthest <= bound - rounding
+    }
+
+    /// The larger chord deviation of the two chain edges if the vertex sat at point `index`.
+    pub(super) fn deviation_at(&self, index: usize) -> f64 {
+        let points = &self.span.points;
+        polyline_deviation(&points[..=index]).max(polyline_deviation(&points[index..]))
+    }
+
+    /// The spans `prev`-vertex and vertex-`next` with the vertex at point `index`. Every piece
+    /// keeps its input segment id, so a segment split across the old position stays counted.
+    fn halves(&self, index: usize) -> (Span, Span) {
+        let points = &self.span.points;
+        let segments = &self.span.segments;
+        (
+            Span {
+                points: points[..=index].to_vec(),
+                segments: segments[..index].to_vec(),
+            },
+            Span {
+                points: points[index..].to_vec(),
+                segments: segments[index..].to_vec(),
+            },
+        )
     }
 }
 

@@ -1,4 +1,4 @@
 {
-  "reason": "extrude_contours drops outline points that fall collinear on its 1 um grid: the built outline has no vertex at 100 of 194 points at 192 sides it was given, so those runs are not the polygons they stand for and their volumes cannot be extrapolated. An extrude fault in solidmesh-mesh, not the bevel; fixing it moves output MatterCAD ships, so it is its own step.",
-  "seen": "at 192 sides only: an outline lost vertices on the 1 \u00b5m grid"
+  "reason": "Undecided, which may be a limit of this grading rather than a fault: at 24, 48 and 96 sides (the finest the outline clean leaves the 1.6 mm neck's arcs whole, so it cannot be refined) the volume's limit is 0.043 mm^3 under the closed form (8549.198 against 8549.241) with an uncertainty of 0.091, straddling tol plus the f32 floor (0.0369). With an extrude that kept every outline point it measured 0.045 to 0.049 under at 48, 96 and 192 sides, and unfilleted_entry_8_0, the same keyhole cut from the plate without its R1 top-edge fillet, passes (0.0054 off), so if the miss is real it is in the fillet or the cut through it. filleted_entry_8_0 and _8_2 read the same.",
+  "seen": "undecided: volume's limit is within its own uncertainty of tol at the finest resolution"
 }

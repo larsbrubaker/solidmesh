@@ -1,0 +1,4 @@
+{
+  "reason": "Undecided, which may be a limit of this grading rather than a fault: at 48, 96 and 192 sides (the finest the outline clean keeps the pocket's r 4 corners whole at) the volume's limit is 0.0026 mm^3 off the closed form with an uncertainty of 0.014, straddling tol plus the f32 floor (0.0102). Its runs cannot be refined, so they cannot tell a pass from a miss.",
+  "seen": "undecided: volume's limit is within its own uncertainty of tol at the finest resolution"
+}

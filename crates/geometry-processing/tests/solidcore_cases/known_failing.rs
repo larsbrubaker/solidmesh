@@ -6,6 +6,21 @@
 //! sync script (`scripts/sync_solidcore_cases.sh`) wrote for a new or changed case nobody has
 //! looked at yet; the run allows it and counts it apart. Unported cases are held the same way in
 //! `unported.json`.
+//!
+//! `defined_differently.json` holds the cases a person has found to grade solidmesh against a
+//! different definition of the operation, not a fault: each with a `reason` in solidmesh's terms
+//! and the `seen` it must keep. A chamfer is the case that needs it. solidmesh's chamfer size is
+//! an equal setback along each face, which is what CAD users expect. solidcore's chamfer
+//! `distance` is the radius of a ball rolled along the edge, the chamfer joining the ball's two
+//! contacts; between two flat faces turning by `t` that is a setback of `distance * tan(t / 2)`,
+//! the same as solidmesh's only at a right angle, and against a curved wall it depends on the
+//! wall too. Only a person adds an entry: the sync script never does (a new or changed case
+//! that fails is listed as untriaged known-failing like any other), it drops the entry of a case
+//! removed upstream, and it moves the entry of a case whose expectations changed to
+//! known-failing as untriaged, keeping the held reason. A held case counts as held only while
+//! every issue it has is a closed-form `volume` or `removed` miss (`grade::is_closed_form_miss`)
+//! and its issues read as `seen`: any other issue, a different `seen`, a pass or a missing case
+//! moves the run, so the hold can never hide a refusal, a lost vertex or a broken body.
 
 use std::collections::BTreeMap;
 
@@ -59,6 +74,14 @@ pub fn read_known_failing() -> Result<BTreeMap<String, KnownFailing>, String> {
 /// op changes, moves the run like any other.
 pub fn read_unported() -> Result<BTreeMap<String, String>, String> {
     let path = cases_folder().join("unported.json");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The cases held as defined differently, by `<fixture stem>/<case>`, each with why and the
+/// issues it must keep showing (`defined_differently.json`, one object, written by a person).
+pub fn read_defined_differently() -> Result<BTreeMap<String, KnownFailing>, String> {
+    let path = cases_folder().join("defined_differently.json");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
 }

@@ -7,7 +7,8 @@
 //! - `plan`: compares that folder's files that hold a fillet or chamfer case with the vendored
 //!   ones (by the runner's own pin hash, `tests/solidcore_cases/lf_sha.rs`, shared through
 //!   `#[path]`), copies in the added and changed files, deletes the vendored files gone upstream
-//!   with their known-failing and unported entries, rewrites `pin.json`, and writes the state file
+//!   with their known-failing, unported and defined-differently entries, rewrites `pin.json`, and
+//!   writes the state file
 //!   given by `--state` (a scratch file the script keeps in its temporary folder) naming the files
 //!   and cases that are new, changed (their `steps` or `expect` differ) or gone. It refuses, and
 //!   changes nothing, when upstream holds no case file at all, when a sync would remove more than
@@ -18,7 +19,11 @@
 //!   that fails (`untriaged: new at solidcore <sha>`, or `untriaged: expectation changed at
 //!   solidcore <sha>` followed by the entry's old reason where it had one, with the `seen` the run
 //!   gave), removes the entry of every listed case that now passes, holds the unported cases in
-//!   `unported.json`, and prints the report; `--report <path>` also writes it there as JSON.
+//!   `unported.json`, and prints the report; `--report <path>` also writes it there as JSON. It
+//!   never adds to `defined_differently.json`, which only a person writes: a held case whose
+//!   expectations changed leaves it for known-failing, written as `untriaged: expectation changed
+//!   at solidcore <sha>; before (held as defined differently): <its reason>` with the run's `seen`
+//!   when it fails, and dropped as newly passing when it passes.
 //!
 //! Run it through the script; `cargo run --example sync_solidcore_cases -- plan|apply ...` takes
 //! the arguments the script passes. It only reads the extracted folder and the state and results
@@ -72,6 +77,7 @@ struct Report<'a> {
     removed_cases: &'a [String],
     newly_passing: Vec<String>,
     newly_failing_untriaged: Vec<String>,
+    no_longer_held_as_defined_differently: Vec<String>,
     unported_ops: BTreeMap<String, usize>,
     totals: String,
 }
@@ -163,6 +169,20 @@ fn write_unported(held: &BTreeMap<String, String>) -> Fallible<()> {
     write_text(&cases_folder().join("unported.json"), &format!("{text}\n"))
 }
 
+/// `defined_differently.json`: each held case's `reason` and `seen`, kept as a person wrote them.
+fn read_defined_differently() -> Fallible<BTreeMap<String, Value>> {
+    let path = cases_folder().join("defined_differently.json");
+    serde_json::from_str(&read_text(&path)?).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write_defined_differently(held: &BTreeMap<String, Value>) -> Fallible<()> {
+    let text = serde_json::to_string_pretty(held).map_err(|e| e.to_string())?;
+    write_text(
+        &cases_folder().join("defined_differently.json"),
+        &format!("{text}\n"),
+    )
+}
+
 /// Whether a file or case name is safe to make a path of: `[A-Za-z0-9._-]` only, never `..`.
 fn is_plain(name: &str) -> bool {
     !name.is_empty()
@@ -235,6 +255,7 @@ fn plan(args: PlanArgs) -> Fallible<()> {
         ..State::default()
     };
     let mut unported = read_unported()?;
+    let mut different = read_defined_differently()?;
     for (name, (bytes, file)) in &wanted {
         let target = fixtures.join(name);
         let new_cases = cases_of(file);
@@ -270,6 +291,7 @@ fn plan(args: PlanArgs) -> Fallible<()> {
                         .join(format!("{case}.json")),
                 )?;
                 unported.remove(&key);
+                different.remove(&key);
                 found.removed_cases.push(key);
             }
         }
@@ -281,12 +303,14 @@ fn plan(args: PlanArgs) -> Fallible<()> {
         for case in old_cases.keys() {
             let key = format!("{}/{case}", stem(name));
             unported.remove(&key);
+            different.remove(&key);
             found.removed_cases.push(key);
         }
         remove_if_present(&fixtures.join(name))?;
         remove_if_present(&folder.join("known_failing").join(stem(name)))?;
     }
     write_unported(&unported)?;
+    write_defined_differently(&different)?;
 
     let pin = Pin {
         source: "solidcore fixtures/solidcraft".to_string(),
@@ -324,6 +348,8 @@ fn apply(results_path: &Path, state_path: &Path, report_path: Option<&Path>) -> 
     let new: BTreeSet<&String> = state.new_cases.iter().collect();
     let changed: BTreeSet<&String> = state.changed_cases.iter().collect();
     let mut unported = read_unported()?;
+    let mut different = read_defined_differently()?;
+    let mut no_longer_held = Vec::new();
     let mut newly_passing = Vec::new();
     let mut newly_failing = Vec::new();
     let mut ops: BTreeMap<String, usize> = BTreeMap::new();
@@ -340,6 +366,34 @@ fn apply(results_path: &Path, state_path: &Path, report_path: Option<&Path>) -> 
             .join("known_failing")
             .join(file_stem)
             .join(format!("{case}.json"));
+        // A held case whose expectations changed is no longer what a person judged: it leaves
+        // the hold, and when it fails it is listed as untriaged with the held reason kept.
+        if changed.contains(&row.key) {
+            if let Some(held) = different.remove(&row.key) {
+                no_longer_held.push(row.key.clone());
+                let old = held
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if row.status == "pass" || row.status == "partly graded" {
+                    newly_passing.push(row.key.clone());
+                } else if row.status != "unported" {
+                    let reason = format!(
+                        "untriaged: expectation changed at solidcore {}; before (held as defined \
+                         differently): {old}",
+                        state.short_sha
+                    );
+                    let text = serde_json::to_string_pretty(
+                        &serde_json::json!({ "reason": reason, "seen": row.seen }),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    write_text(&entry, &format!("{text}\n"))?;
+                    newly_failing.push(row.key.clone());
+                    continue;
+                }
+            }
+        }
         match row.status.as_str() {
             "pass" | "partly graded" if entry.exists() => {
                 remove_if_present(&entry)?;
@@ -387,6 +441,7 @@ fn apply(results_path: &Path, state_path: &Path, report_path: Option<&Path>) -> 
         .collect();
     unported.retain(|key, _| unported_now.contains(key));
     write_unported(&unported)?;
+    write_defined_differently(&different)?;
 
     let totals = counts
         .iter()
@@ -403,6 +458,7 @@ fn apply(results_path: &Path, state_path: &Path, report_path: Option<&Path>) -> 
         removed_cases: &state.removed_cases,
         newly_passing,
         newly_failing_untriaged: newly_failing,
+        no_longer_held_as_defined_differently: no_longer_held,
         unported_ops: ops,
         totals,
     };
@@ -418,6 +474,10 @@ fn apply(results_path: &Path, state_path: &Path, report_path: Option<&Path>) -> 
         (
             "newly failing, untriaged",
             report.newly_failing_untriaged.as_slice(),
+        ),
+        (
+            "no longer held as defined differently",
+            report.no_longer_held_as_defined_differently.as_slice(),
         ),
     ] {
         println!("{label}: {}", list.len());

@@ -6,8 +6,9 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use solidmesh_math::{Matrix4X4, Vector2};
-use solidmesh_mesh::processors::outline_to_mesh::extrude_contours;
+use solidmesh_clipper::DEFAULT_SCALING;
+use solidmesh_math::{Matrix4X4, Vector2, Vector3};
+use solidmesh_mesh::processors::outline_to_mesh::{extrude_contours, triangulate_faces};
 use solidmesh_mesh::solids::platonic_solids::create_cube;
 use solidmesh_mesh::{
     remesh_for_analysis, AnalysisRemesh, AnalysisRemeshError, AnalysisRemeshOptions, Mesh,
@@ -214,7 +215,9 @@ fn a_two_degree_wedge_tip_is_forced_on_each_cap_only() {
     assert_eq!(result.report.unforced_small_angle_triangles, 0);
 }
 
-fn lens(chord: f64, height: f64, thickness: f64, samples: usize) -> Mesh {
+/// The outline of a lens: two arcs of `samples` points each across `chord`, each `height` off
+/// the chord at its middle, counter-clockwise from the right-hand tip.
+fn lens_outline(chord: f64, height: f64, samples: usize) -> Vec<Vector2> {
     let radius = (chord * chord / 4.0 + height * height) / (2.0 * height);
     let half = (chord / 2.0 / radius).asin();
     let arc = |s: f64| {
@@ -230,7 +233,44 @@ fn lens(chord: f64, height: f64, thickness: f64, samples: usize) -> Mesh {
         let p = arc(-1.0 + 2.0 * i as f64 / samples as f64);
         Vector2::new(p.x, -p.y)
     }));
-    extrude_contours(&[outline], thickness).expect("extruded the lens")
+    outline
+}
+
+/// [`lens_outline`] extruded `thickness` high. The extrude cleans its profile to the curve
+/// tolerance, so a finely sampled lens reaches the remesh as a coarser chain.
+fn lens(chord: f64, height: f64, thickness: f64, samples: usize) -> Mesh {
+    extrude_contours(&[lens_outline(chord, height, samples)], thickness).expect("extruded the lens")
+}
+
+/// A closed prism from z = 0 to `height` over a counter-clockwise `outline`, with a wall vertex
+/// at every outline point, each snapped to the 1 µm grid the extrude places points on. Built
+/// from triangles rather than extruded, because the extrude's clean merges points within its
+/// curve tolerance of the line through their neighbours: a finely sampled arc or a straight
+/// side's interior points would not reach the remesh.
+fn prism_keeping_points(outline: &[Vector2], height: f64) -> Mesh {
+    let on_grid = |v: f64| (v * DEFAULT_SCALING).round_ties_even() / DEFAULT_SCALING;
+    let outline: Vec<Vector2> = outline
+        .iter()
+        .map(|p| Vector2::new(on_grid(p.x), on_grid(p.y)))
+        .collect();
+    let contour = [outline.clone()];
+    let mut mesh = triangulate_faces(&contour, None, None, 0.0);
+    mesh.reverse_faces();
+    let mut mesh = triangulate_faces(&contour, None, Some(mesh), height);
+    let n = outline.len();
+    for i in 0..n {
+        let (a, b) = (outline[i], outline[(i + 1) % n]);
+        let (a0, b0) = (Vector3::from_vector2(a, 0.0), Vector3::from_vector2(b, 0.0));
+        let (a1, b1) = (
+            Vector3::from_vector2(a, height),
+            Vector3::from_vector2(b, height),
+        );
+        mesh.create_face(&[a0, b0, b1]);
+        mesh.create_face(&[a0, b1, a1]);
+    }
+    // Every face above placed its own corners; equal positions become one vertex.
+    mesh.merge_vertices(1e-6, 0.0, None);
+    mesh
 }
 
 /// The tip of this lens measures about 5.27 degrees in the input, above the floor: a coarsened
@@ -388,4 +428,63 @@ fn a_rotated_cube_is_not_refused_for_phantom_crossings() {
         0
     );
     assert_at_floor(&result, "rotated cube");
+}
+
+/// A thin lens's cap remeshes as one strip of triangles between its two rim creases, with no
+/// free vertex to move: its corners are opened by where the rim vertices sit along the rim, so
+/// it meets the floor however finely the outline was flattened.
+#[test]
+fn a_thin_lens_cap_meets_the_floor_at_any_outline_resolution() {
+    for samples in [60, 90, 150, 180, 240] {
+        let part = prism_keeping_points(&lens_outline(30.0, 0.35, samples), 5.0);
+        // Both rims carry every outline point, two arcs of `samples` each.
+        assert_eq!(part.vertices.len(), 2 * 2 * samples);
+        let what = format!("lens of {samples} points a side");
+        assert_at_floor(&remeshed(&part, 12.0, 0.1, &what), &what);
+    }
+}
+
+/// A thin wedge whose two long straight sides carry `side` points each, every one a wall vertex
+/// ([`prism_keeping_points`]: the extrude's clean would drop each point of a straight side), turned
+/// off the axes so the grid snap leaves those points a little off their side's line.
+fn fine_wedge(length: f64, tip_degrees: f64, side: usize) -> Mesh {
+    let (c, s) = (0.3_f64.cos(), 0.3_f64.sin());
+    let turned = |x: f64, y: f64| Vector2::new(x * c - y * s, x * s + y * c);
+    let rise = tip_degrees.to_radians().tan();
+    let mut outline: Vec<Vector2> = (0..side)
+        .map(|i| turned(length * i as f64 / side as f64, 0.0))
+        .collect();
+    outline.extend((0..side).map(|i| {
+        let x = length * (1.0 - i as f64 / side as f64);
+        turned(x, x * rise)
+    }));
+    prism_keeping_points(&outline, 5.0)
+}
+
+/// A wedge whose straight sides carry 600 points each, with slides at work on its cap: every
+/// attempt walks its crease line a fixed number of times, so the repair's cost stays linear in
+/// the crease's points rather than growing with their square (one chord check per candidate
+/// point would walk several times the bound below on these lines).
+#[test]
+fn a_slide_along_a_finely_sampled_straight_crease_walks_it_a_fixed_number_of_times() {
+    let side = 600;
+    let part = fine_wedge(30.0, 5.6, side);
+    assert_eq!(part.vertices.len(), 2 * 2 * side);
+    let size = |_: P| 12.0;
+    let result = remesh_for_analysis(&part, &AnalysisRemeshOptions::new(&size, 0.1))
+        .unwrap_or_else(|error| panic!("fine wedge: {error}"));
+    let report = &result.report;
+    println!(
+        "fine wedge: {} triangles, min {:.3}, {} slide attempts walking {} points",
+        report.triangles,
+        report.min_angle_degrees,
+        report.slide_attempts,
+        report.slide_points_walked
+    );
+    assert!(report.slide_attempts > 0, "the cap needed no slide");
+    let per_attempt = report.slide_points_walked as f64 / report.slide_attempts as f64;
+    assert!(
+        per_attempt <= 4.0 * side as f64,
+        "{per_attempt} points walked per attempt on {side}-point creases"
+    );
 }

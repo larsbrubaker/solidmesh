@@ -1,0 +1,4 @@
+{
+  "reason": "Undecided, which may be a limit of this grading rather than a fault: refined to the cap of 192, 384 and 768 sides (24, 48 and 96 bevel segments per quarter turn), its last step (0.30 mm^3) is within tol, so its limit is read as the finest volume, 25096.981, 2.20 mm^3 under the closed form with that step as its uncertainty, straddling tol plus the f32 floor (1.90). At 48, 96 and 192 it read 1.60 under within 2.93 and passed.",
+  "seen": "undecided: volume's limit is within its own uncertainty of tol at the finest resolution"
+}

@@ -1,7 +1,8 @@
 //! What a remesh for analysis measured on the surface it returned, in the returned `f64`
 //! coordinates: the smallest angle and worst aspect ratio, the two-way sampled surface deviation,
-//! the volume change, how many input crease segments stayed on their chain, and how many small
-//! angles the input's own geometry forced. `verify` turns these into pass or a named refusal.
+//! the volume change, how many input crease segments stayed on their chain, how many small
+//! angles the input's own geometry forced, and what the repair's crease-vertex slides cost.
+//! `verify` turns these into pass or a named refusal.
 
 use crate::g3::dmesh3::DMesh3;
 use crate::g3::dmesh3::INVALID_ID;
@@ -50,6 +51,14 @@ pub struct AnalysisRemeshReport {
     pub unforced_small_angle_triangles: usize,
     /// Refinement passes run.
     pub passes_run: u32,
+    /// How many times the sliver repair tried to slide a crease vertex along its crease.
+    pub slide_attempts: usize,
+    /// How many crease polyline points those attempts visited in all, a measure of their cost.
+    /// An attempt on a line of `n` points walks `2n` where the line is straight within half the
+    /// bound, and `2n + k(n + 1)` elsewhere (an arc), where `k` is the number of ranked
+    /// candidates whose chord is checked point by point and can grow with `n`. The move guard
+    /// those candidates pass first is not counted here.
+    pub slide_points_walked: usize,
 }
 
 impl AnalysisRemeshReport {
@@ -198,6 +207,8 @@ pub(super) fn measure(
         forced_small_angle_triangles: forced,
         unforced_small_angle_triangles: unforced,
         passes_run,
+        slide_attempts: engine.slide_attempts,
+        slide_points_walked: engine.slide_points_walked,
     })
 }
 
