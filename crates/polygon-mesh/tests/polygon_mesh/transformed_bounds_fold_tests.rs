@@ -109,3 +109,40 @@ fn no_finite_point_has_no_bounds() {
         .bounds()
         .is_none());
 }
+
+#[test]
+fn a_flattened_axis_keeps_the_zero_sign_only_an_inner_vertex_carries() {
+    // A tetrahedron with a vertex well inside its hull, measured through transforms whose x
+    // column is all zero (or vanishingly small) with a translation of -0: every vertex comes out
+    // at a zero, and only the inner vertex's (-0.3 * 0 = -0) keeps the least at -0.
+    let corners = [
+        Vector3::new(-3.0, 1.0, 1.0),
+        Vector3::new(1.0, -3.0, 1.0),
+        Vector3::new(1.0, 1.0, -3.0),
+        Vector3::new(0.0, 0.0, 5.0),
+    ];
+    let [a, b, c, d] = corners;
+    let mut mesh = Mesh::new();
+    for triangle in [[a, c, b], [a, b, d], [b, c, d], [c, a, d]] {
+        mesh.create_face(&triangle);
+    }
+    mesh.vertices.push(Vector3Float::new_f32(-0.3, -0.3, -0.3));
+    mesh.mark_as_changed();
+    assert!(matches!(
+        mesh.get_convex_hull(true),
+        Some(ConvexHull::Hull(_))
+    ));
+    for column in [0.0, -0.0, 1e-310, 1e-301] {
+        let mut flatten = Matrix4X4::IDENTITY;
+        (flatten.row0.x, flatten.row1.x, flatten.row2.x) = (column, column, column);
+        flatten.row3.x = -0.0;
+        let folded = transformed_bounds(mesh.vertices.iter().copied(), flatten)
+            .expect("the mesh has finite vertices");
+        let reported = mesh.get_axis_aligned_bounding_box_transformed(flatten);
+        assert_eq!(bits(folded), bits(reported), "column {column}");
+        if column == 0.0 {
+            assert_eq!(folded.min_xyz.x.to_bits(), (-0.0f64).to_bits());
+        }
+    }
+    assert_fold_matches(&mesh, "tetrahedron with an inner vertex");
+}

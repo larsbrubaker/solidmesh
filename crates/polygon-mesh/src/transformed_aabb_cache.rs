@@ -6,9 +6,13 @@
 //! cached copy of them) gets bounds bit for bit equal to what the mesh would report.
 //!
 //! The bounds are exactly those of every vertex transformed, whatever the mesh's vertex order or
-//! triangulation. To stay fast they are measured over the vertices on or outside the mesh's
-//! convex hull (`processors::hull_bounds_points`), worked out once per mesh change; a vertex
-//! inside the hull can never be an extreme.
+//! triangulation, bit for bit (a zero's sign included) for any transform whose results are not
+//! NaN. To stay fast they are measured over the vertices on or outside the mesh's convex hull
+//! (`processors::hull_bounds_points`), worked out once per mesh change: a vertex further inside
+//! than the hull's margin computes strictly inside every hull extreme, so it can never be one.
+//! That holds while each output axis really measures a direction; for a transform that flattens
+//! an axis, or measures along one with entries so small that rounding near zero could eat the
+//! margin ([`hull_points_suffice`]), every vertex is measured instead.
 //!
 //! A vertex with a NaN or infinite coordinate (a broken file's stray vertex) is left out, so one
 //! such vertex cannot make the whole box NaN: the hull's on-or-outside test never keeps one, and
@@ -20,7 +24,7 @@
 use std::sync::{Arc, Mutex};
 
 use solidmesh_math::ieee_math::{max_f64, min_f64};
-use solidmesh_math::{AxisAlignedBoundingBox, Matrix4X4, Vector3, Vector3Float};
+use solidmesh_math::{AxisAlignedBoundingBox, Matrix4X4, Vector3, Vector3Float, Vector4};
 
 use crate::processors::hull_bounds_points::points_on_or_outside_hull;
 use crate::processors::ConvexHull;
@@ -69,7 +73,10 @@ impl TransformedAabbCache {
         }
 
         let mut fold = TransformedBoundsFold::new(transform);
-        match self.bounds_points(mesh) {
+        let hull_points = hull_points_suffice(transform)
+            .then(|| self.bounds_points(mesh))
+            .flatten();
+        match hull_points {
             Some(points) => points.iter().for_each(|&point| fold.include(point)),
             None => mesh.vertices.iter().for_each(|&point| fold.include(point)),
         }
@@ -98,6 +105,41 @@ impl TransformedAabbCache {
         *points = Some((changed_count, found.clone()));
         Some(found)
     }
+}
+
+/// The least a transform column's largest entry can be for the hull's points to stand for every
+/// vertex (see [`hull_points_suffice`]).
+const SMALLEST_HULL_COLUMN: f64 = 1e-300;
+
+/// Whether measuring only the vertices on or outside the hull gives, bit for bit, the bounds of
+/// every vertex under `transform`.
+///
+/// Output axis `k` is `x * row0[k] + y * row1[k] + z * row2[k] + row3[k]`, so it measures along
+/// the column `w = (row0[k], row1[k], row2[k])`. A vertex left out is inside every hull face by
+/// more than the hull's margin (at least 1e-9), so its exact value along `w` is below the hull's
+/// greatest, and above its least, by at least the margin times `|w|`. The computed value is off
+/// the exact one by a few f64 steps of `|x w.x| + |y w.y| + |z w.z|` (about 1e-15 of it, far
+/// below a 1e-9 margin), plus under about 1e-323 where a product or sum falls below the normal
+/// range. Once `w`'s largest entry is at least 1e-300 the margin (at least 1e-309) is far above
+/// that, so the left-out vertex computes strictly inside and changes neither extreme, nor a
+/// zero's sign: adding the translation keeps the order, and a -0 result needs the extreme
+/// itself to be a zero, which the left-out vertex is strictly away from.
+///
+/// A column of zeros (an axis flattened) gives every vertex the same value, where the sign of a
+/// zero (with a translation of -0) can come from a left-out vertex alone; a column below 1e-300
+/// can lose the margin near zero. Both measure every vertex.
+fn hull_points_suffice(transform: Matrix4X4) -> bool {
+    let rows = [transform.row0, transform.row1, transform.row2];
+    let largest =
+        |entry: fn(&Vector4) -> f64| rows.iter().map(|row| entry(row).abs()).fold(0.0, f64::max);
+    // a NaN entry reaches no further than zero, so such a transform measures every vertex
+    [
+        largest(|row| row.x),
+        largest(|row| row.y),
+        largest(|row| row.z),
+    ]
+    .iter()
+    .all(|&reach| reach >= SMALLEST_HULL_COLUMN)
 }
 
 /// The bounds of `points` carried through `transform`, measured exactly as
