@@ -3,6 +3,8 @@
 
 #[path = "polygon_mesh/box_bounds_tests.rs"]
 mod box_bounds_tests;
+#[path = "polygon_mesh/box_vertices_tests.rs"]
+mod box_vertices_tests;
 #[path = "polygon_mesh/centroid_color_restore_tests.rs"]
 mod centroid_color_restore_tests;
 #[path = "polygon_mesh/closed_solid_repair_tests.rs"]

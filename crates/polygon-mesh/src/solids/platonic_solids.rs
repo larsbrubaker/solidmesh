@@ -1,6 +1,6 @@
-//! The Platonic solids as meshes, and the bounds a box mesh will have without building it
-//! ([`cube_bounds`]): the box's builder and its bounds place the eight corners through one
-//! function, so the two cannot disagree.
+//! The Platonic solids as meshes, and the vertices and bounds a box mesh will have without
+//! building it ([`cube_vertices`], [`cube_bounds`]): the box's builder, its vertices and its bounds
+//! place the eight corners through one function, so they cannot disagree.
 
 use solidmesh_math::{
     math_helper, AxisAlignedBoundingBox, Matrix4X4, Vector2, Vector3, Vector3Float,
@@ -73,11 +73,23 @@ pub fn cube_bounds(x_scale: f64, y_scale: f64, z_scale: f64) -> Option<AxisAlign
 /// The bounds [`create_cube_vector`] gives the mesh it builds from `scale`, as [`cube_bounds`]
 /// gives them; `None` only for a size that is not finite.
 pub fn cube_bounds_vector(scale: Vector3) -> Option<AxisAlignedBoundingBox> {
+    cube_vertices_vector(scale).map(|stored| vector3_list::bounds_f32(&stored))
+}
+
+/// The eight vertices [`create_cube`] gives the mesh it builds from the same three sizes, bit for
+/// bit and in the order the mesh stores them, without building it, so a caller can measure the
+/// box through a transform of its own. `None` only for a size that is not finite.
+pub fn cube_vertices(x_scale: f64, y_scale: f64, z_scale: f64) -> Option<[Vector3Float; 8]> {
+    cube_vertices_vector(Vector3::new(x_scale, y_scale, z_scale))
+}
+
+/// The eight vertices [`create_cube_vector`] gives the mesh it builds from `scale`, as
+/// [`cube_vertices`] gives them; `None` only for a size that is not finite.
+pub fn cube_vertices_vector(scale: Vector3) -> Option<[Vector3Float; 8]> {
     if !(scale.x.is_finite() && scale.y.is_finite() && scale.z.is_finite()) {
         return None;
     }
-    let stored = cube_corners(scale).map(Vector3Float::from_vector3);
-    Some(vector3_list::bounds_f32(&stored))
+    Some(cube_corners(scale).map(Vector3Float::from_vector3))
 }
 
 /// The eight corners of a box of size `scale` centered on the origin, in the order

@@ -9,8 +9,13 @@
 //! It places the vertices that can be outermost through the same functions the builder places
 //! every vertex with (the clamped radius, the inset face, the grid step, a face's grid point and
 //! its push out onto the corner sphere), so the two cannot drift apart.
+//! [`RoundedCornerBox::visit_vertices`] hands over every vertex the built mesh holds, without its
+//! faces, so a caller can measure the box through a transform of its own. It walks the very loops
+//! the builder places vertices in (the single-segment box's polygons, the multi-segment box's face
+//! grids) and names each point as the builder does, so it visits the same vertices in the same
+//! order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use solidmesh_math::ieee_math::{max_f64, min_f64};
 use solidmesh_math::{AxisAlignedBoundingBox, Vector3, Vector3Float};
@@ -21,11 +26,8 @@ use crate::mesh::Mesh;
 pub struct RoundedCornerBox {
     indices: Vec<i32>,
     index_to_verts: HashMap<i32, i32>,
-    edge_count: i32,
-    /// Per axis, the grid line each grid line is: lines a zero radius or a used-up side puts in one
-    /// place are one line.
-    grid_lines: [Vec<i32>; 3],
-    radius: f64,
+    /// Where the multi-segment build's grid points are and what each is named.
+    grid: MultiSegmentGrid,
     normals: Vec<Vector3>,
     vertices: Vec<Vector3>,
 }
@@ -42,9 +44,7 @@ impl RoundedCornerBox {
         let mut round_box = RoundedCornerBox {
             indices: Vec::new(),
             index_to_verts: HashMap::new(),
-            edge_count: 0,
-            grid_lines: Default::default(),
-            radius: 0.0,
+            grid: MultiSegmentGrid::default(),
             normals: Vec::new(),
             vertices: Vec::new(),
         };
@@ -66,47 +66,9 @@ impl RoundedCornerBox {
         self.vertices = Vec::new();
         self.indices = Vec::new();
 
-        let min_size = size_xyz.x.min(size_xyz.y.min(size_xyz.z));
-        let r = radius.min(min_size / 2.0);
-        let half = [size_xyz.x / 2.0, size_xyz.y / 2.0, size_xyz.z / 2.0];
+        let (half, r) = single_segment_extent(size_xyz, radius);
         let mut placed: HashMap<BevelCorner, i32> = HashMap::new();
-
-        // 1) the six faces, inset by the radius
-        for axis in 0..3 {
-            for sign in [-1, 1] {
-                let (b, c) = ((axis + 1) % 3, (axis + 2) % 3);
-                let corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)].map(|(sb, sc)| {
-                    let mut signs = [0; 3];
-                    (signs[axis], signs[b], signs[c]) = (sign, sb, sc);
-                    BevelCorner::new(signs, Some(axis))
-                });
-                self.add_bevel_polygon(&corners, half, r, &mut placed);
-            }
-        }
-
-        // 2) the flat bevel along each of the twelve edges, between the two faces it joins
-        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
-            let c = 3 - a - b;
-            for (sa, sb) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
-                let on = |face: usize, sc: i8| {
-                    let mut signs = [0; 3];
-                    (signs[a], signs[b], signs[c]) = (sa, sb, sc);
-                    BevelCorner::new(signs, Some(face))
-                };
-                let corners = [on(a, -1), on(a, 1), on(b, 1), on(b, -1)];
-                self.add_bevel_polygon(&corners, half, r, &mut placed);
-            }
-        }
-
-        // 3) the triangle cutting off each of the eight corners
-        for sx in [-1, 1] {
-            for sy in [-1, 1] {
-                for sz in [-1, 1] {
-                    let corners = [0, 1, 2].map(|face| BevelCorner::new([sx, sy, sz], Some(face)));
-                    self.add_bevel_polygon(&corners, half, r, &mut placed);
-                }
-            }
-        }
+        single_segment_polygons(|corners| self.add_bevel_polygon(corners, half, r, &mut placed));
     }
 
     /// Adds one face of the single segment box, wound outward, each corner the one vertex its
@@ -153,41 +115,19 @@ impl RoundedCornerBox {
     }
 
     fn build_multi_segment_box(&mut self, segments: i32, size_xyz: Vector3, radius_in: f64) {
-        self.edge_count = 2 * (segments + 1);
-        let capacity = (self.edge_count * self.edge_count * self.edge_count * 3) as usize;
+        self.grid = MultiSegmentGrid::new(segments, size_xyz, radius_in);
+        let edge_count = self.grid.edge_count;
+        let capacity = (edge_count * edge_count * edge_count * 3) as usize;
         self.index_to_verts = HashMap::with_capacity(capacity);
-        // A radius past half the smallest side cannot fit; the face inset, the grid step and the
-        // corner spheres all use the clamped one, so the rounded edges meet the flat faces.
-        let radius = clamped_radius(size_xyz, radius_in);
-        self.radius = radius;
-        let dx = grid_step(segments, radius);
-        let face_xyz = inset_face(size_xyz, radius);
-
-        for axis in 0..3 {
-            self.grid_lines[axis] = (0..self.edge_count)
-                .map(|i| grid_line(i, segments, radius, face_xyz[axis]))
-                .collect();
+        for (axes, inversed_kid) in GRID_PLANES {
+            self.add_grid_plane(segments, axes, inversed_kid);
         }
-
-        // which face of each pair is reversed: xy-planes the bottom, xz-planes the back,
-        // yz-planes the left
-        self.add_grid_plane(segments, face_xyz, radius, dx, [0, 1, 2], 0);
-        self.add_grid_plane(segments, face_xyz, radius, dx, [0, 2, 1], 1);
-        self.add_grid_plane(segments, face_xyz, radius, dx, [1, 2, 0], 0);
     }
 
     /// The two parallel faces normal to `axes[2]`. The three pairs differ only in which axes the
     /// grid's `i`/`j` run along (`axes[0]`/`axes[1]`) and which of the pair is wound inward
     /// (`inversed_kid`).
-    fn add_grid_plane(
-        &mut self,
-        segments: i32,
-        face_xyz: Vector3,
-        radius: f64,
-        dx: f64,
-        axes: [usize; 3],
-        inversed_kid: usize,
-    ) {
+    fn add_grid_plane(&mut self, segments: i32, axes: [usize; 3], inversed_kid: usize) {
         let [a, b, fixed] = axes;
         let ks = [0, segments * 2 + 1];
         let s = segments;
@@ -203,15 +143,17 @@ impl RoundedCornerBox {
 
         for (kid, &k) in ks.iter().enumerate() {
             let inversed = kid == inversed_kid;
-            let face = FaceGrid::new(segments, face_xyz, radius, dx, axes, kid);
-            for j in 0..=s {
-                for i in 0..=s {
-                    for quadrant in 0..4 {
-                        let point = face.point(i, j, quadrant);
-                        self.add_vertex(grid(point.i, point.j, k), point.pos, point.base);
-                    }
+            let (grid_points, index_to_verts) = (&self.grid, &mut self.index_to_verts);
+            let (vertices, normals) = (&mut self.vertices, &mut self.normals);
+            grid_points.face_points(axes, kid, |name, pos, base| {
+                if index_to_verts.contains_key(&name) {
+                    return;
                 }
-            }
+                index_to_verts.insert(name, vertices.len() as i32);
+                let (vertex, normal) = rounded_vertex(pos, base, grid_points.radius);
+                vertices.push(vertex);
+                normals.push(normal);
+            });
 
             // a grid cell (i, j)-(i + 1, j + 1) as two triangles
             let cell = |this: &mut Self, i: i32, j: i32| {
@@ -261,25 +203,65 @@ impl RoundedCornerBox {
         }
     }
 
-    fn grid_index(&self, ijk: [i32; 3]) -> i32 {
-        let [i, j, k] = [0, 1, 2].map(|axis| self.grid_lines[axis][ijk[axis] as usize]);
-        k * self.edge_count * self.edge_count + j * self.edge_count + i
-    }
-
-    fn add_vertex(&mut self, ijk: [i32; 3], pos: Vector3, base_pos: Vector3) {
-        let pidx = self.grid_index(ijk);
-        if self.index_to_verts.contains_key(&pidx) {
-            return;
-        }
-        self.index_to_verts.insert(pidx, self.vertices.len() as i32);
-
-        let (vertex, normal) = rounded_vertex(pos, base_pos, self.radius);
-        self.vertices.push(vertex);
-        self.normals.push(normal);
-    }
-
     fn translate_indices(&self, ijk: [i32; 3]) -> i32 {
-        self.index_to_verts[&self.grid_index(ijk)]
+        self.index_to_verts[&self.grid.name(ijk)]
+    }
+}
+
+impl RoundedCornerBox {
+    /// Hands `visit` every vertex [`RoundedCornerBox::create`] gives the mesh it builds from the
+    /// same arguments, bit for bit as the mesh stores them (f32) and in the order it stores them,
+    /// without building the mesh or its faces, and returns how many there were. Measuring the
+    /// visited positions through any transform gives exactly what measuring the built mesh's
+    /// vertices through it gives.
+    ///
+    /// `None`, visiting nothing, for the inputs [`RoundedCornerBox::bounds`] refuses as not a box:
+    /// a size or radius that is not finite, a negative size or radius, or fewer than one segment.
+    /// Every other input answers, a side of -0 and the finest rounding included.
+    ///
+    /// It costs what placing the mesh's vertices costs (one set entry per grid point it names);
+    /// [`RoundedCornerBox::bounds`] answers the untransformed bounds far faster.
+    pub fn visit_vertices(
+        segments: i32,
+        size_xyz: Vector3,
+        radius: f64,
+        mut visit: impl FnMut(Vector3Float),
+    ) -> Option<usize> {
+        let finite = size_xyz.x.is_finite() && size_xyz.y.is_finite() && size_xyz.z.is_finite();
+        let negative = size_xyz.x < 0.0 || size_xyz.y < 0.0 || size_xyz.z < 0.0 || radius < 0.0;
+        if !finite || !radius.is_finite() || negative || segments < 1 {
+            return None;
+        }
+        let mut count = 0;
+        if segments == 1 {
+            let (half, r) = single_segment_extent(size_xyz, radius);
+            let mut placed: Vec<BevelCorner> = Vec::new();
+            single_segment_polygons(|corners| {
+                for corner in corners {
+                    let corner = corner.collapsed(half, r);
+                    if !placed.contains(&corner) {
+                        placed.push(corner);
+                        visit(Vector3Float::from_vector3(corner.position(half, r)));
+                        count += 1;
+                    }
+                }
+            });
+        } else {
+            let grid = MultiSegmentGrid::new(segments - 1, size_xyz, radius);
+            let mut named: HashSet<i32> = HashSet::new();
+            for (axes, _) in GRID_PLANES {
+                for kid in 0..2 {
+                    grid.face_points(axes, kid, |name, pos, base| {
+                        if named.insert(name) {
+                            let vertex = rounded_vertex(pos, base, grid.radius).0;
+                            visit(Vector3Float::from_vector3(vertex));
+                            count += 1;
+                        }
+                    });
+                }
+            }
+        }
+        Some(count)
     }
 }
 
@@ -317,6 +299,129 @@ impl RoundedCornerBox {
         };
         let stored = |v: Vector3| Vector3::from_vector3_float(Vector3Float::from_vector3(v));
         Some(AxisAlignedBoundingBox::new(stored(low), stored(high)))
+    }
+}
+
+/// The single segment box's half size per axis and the radius it bevels with, at most half its
+/// smallest side.
+fn single_segment_extent(size_xyz: Vector3, radius: f64) -> ([f64; 3], f64) {
+    let min_size = size_xyz.x.min(size_xyz.y.min(size_xyz.z));
+    let r = radius.min(min_size / 2.0);
+    let half = [size_xyz.x / 2.0, size_xyz.y / 2.0, size_xyz.z / 2.0];
+    (half, r)
+}
+
+/// The single segment box's polygons as the corners each is made of, in the order the build adds
+/// them; every vertex of the box is a corner of one of them.
+fn single_segment_polygons(mut each: impl FnMut(&[BevelCorner])) {
+    // 1) the six faces, inset by the radius
+    for axis in 0..3 {
+        for sign in [-1, 1] {
+            let (b, c) = ((axis + 1) % 3, (axis + 2) % 3);
+            let corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)].map(|(sb, sc)| {
+                let mut signs = [0; 3];
+                (signs[axis], signs[b], signs[c]) = (sign, sb, sc);
+                BevelCorner::new(signs, Some(axis))
+            });
+            each(&corners);
+        }
+    }
+
+    // 2) the flat bevel along each of the twelve edges, between the two faces it joins
+    for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+        let c = 3 - a - b;
+        for (sa, sb) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
+            let on = |face: usize, sc: i8| {
+                let mut signs = [0; 3];
+                (signs[a], signs[b], signs[c]) = (sa, sb, sc);
+                BevelCorner::new(signs, Some(face))
+            };
+            each(&[on(a, -1), on(a, 1), on(b, 1), on(b, -1)]);
+        }
+    }
+
+    // 3) the triangle cutting off each of the eight corners
+    for sx in [-1, 1] {
+        for sy in [-1, 1] {
+            for sz in [-1, 1] {
+                each(&[0, 1, 2].map(|face| BevelCorner::new([sx, sy, sz], Some(face))));
+            }
+        }
+    }
+}
+
+/// The multi-segment build's three face pairs, in the order it adds them: the axes their grids
+/// run along (`i`, `j`, then the axis they are normal to), and which of the pair is wound inward
+/// (the xy-planes' bottom, the xz-planes' back, the yz-planes' left).
+const GRID_PLANES: [([usize; 3], usize); 3] = [([0, 1, 2], 0), ([0, 2, 1], 1), ([1, 2, 0], 0)];
+
+/// The grid a multi-segment build of `segments` grid steps per rounded side places its points on,
+/// and the name each point goes by: points a zero radius or a used-up side puts in one place
+/// share a name and are one vertex, the first placed.
+#[derive(Default)]
+struct MultiSegmentGrid {
+    segments: i32,
+    /// The clamped radius every point is rounded with.
+    radius: f64,
+    dx: f64,
+    face_xyz: Vector3,
+    edge_count: i32,
+    /// Per axis, the grid line each grid line is: lines a zero radius or a used-up side puts in one
+    /// place are one line.
+    grid_lines: [Vec<i32>; 3],
+}
+
+impl MultiSegmentGrid {
+    fn new(segments: i32, size_xyz: Vector3, radius_in: f64) -> Self {
+        let edge_count = 2 * (segments + 1);
+        // A radius past half the smallest side cannot fit; the face inset, the grid step and the
+        // corner spheres all use the clamped one, so the rounded edges meet the flat faces.
+        let radius = clamped_radius(size_xyz, radius_in);
+        let face_xyz = inset_face(size_xyz, radius);
+        let grid_lines = [0, 1, 2].map(|axis| {
+            (0..edge_count)
+                .map(|i| grid_line(i, segments, radius, face_xyz[axis]))
+                .collect()
+        });
+        MultiSegmentGrid {
+            segments,
+            radius,
+            dx: grid_step(segments, radius),
+            face_xyz,
+            edge_count,
+            grid_lines,
+        }
+    }
+
+    /// The name of grid point (x, y, z indices) `ijk`.
+    fn name(&self, ijk: [i32; 3]) -> i32 {
+        let [i, j, k] = [0, 1, 2].map(|axis| self.grid_lines[axis][ijk[axis] as usize]);
+        k * self.edge_count * self.edge_count + j * self.edge_count + i
+    }
+
+    /// Every point of the face normal to `axes[2]` (`kid` 0 the low one, 1 the high one) in the
+    /// order the build places them: its name, where it lies before rounding, and the inset corner
+    /// it is rounded about.
+    fn face_points(
+        &self,
+        axes: [usize; 3],
+        kid: usize,
+        mut place: impl FnMut(i32, Vector3, Vector3),
+    ) {
+        let [a, b, fixed] = axes;
+        let s = self.segments;
+        let k = [0, s * 2 + 1][kid];
+        let face = FaceGrid::new(s, self.face_xyz, self.radius, self.dx, axes, kid);
+        for j in 0..=s {
+            for i in 0..=s {
+                for quadrant in 0..4 {
+                    let point = face.point(i, j, quadrant);
+                    let mut ijk = [0; 3];
+                    (ijk[a], ijk[b], ijk[fixed]) = (point.i, point.j, k);
+                    place(self.name(ijk), point.pos, point.base);
+                }
+            }
+        }
     }
 }
 
