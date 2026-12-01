@@ -171,21 +171,31 @@ fn vertices_refuse_what_is_not_a_finite_box() {
 fn vertices_stop_at_the_most_segments_the_builder_can_make() {
     let size = Vector3::new(20.0, 20.0, 20.0);
     let most = RoundedCornerBox::MAX_SEGMENTS;
-    let count = RoundedCornerBox::visit_vertices(most, size, 2.0, |_| {});
-    assert!(
-        count.is_some_and(|count| count > 0),
-        "{most} segments answer"
-    );
-    for segments in [most + 1, 645, 646, i32::MAX] {
+    // With no rounding every grid point of the largest box is one of its eight corners, so the
+    // walk over all of them stays cheap.
+    let mut corners = Vec::new();
+    let count = RoundedCornerBox::visit_vertices(most, size, 0.0, |vertex| corners.push(vertex));
+    assert_eq!(count, Some(8), "{most} segments answer");
+    assert!(corners
+        .iter()
+        .all(|corner| [corner.x, corner.y, corner.z].map(f32::abs) == [10.0; 3]));
+    let visits = |segments: i32| {
         let mut visits = 0;
         let count = RoundedCornerBox::visit_vertices(segments, size, 2.0, |_| visits += 1);
+        (count, visits)
+    };
+    for segments in [most + 1, 1000, i32::MAX, 0, -1, i32::MIN] {
         assert_eq!(
-            (count, visits),
+            visits(segments),
             (None, 0),
             "{segments} segments are refused"
         );
+        assert!(RoundedCornerBox::bounds(segments, size, 2.0).is_none());
+        // the builder makes an empty mesh for the same counts, rather than overflowing
+        let built = RoundedCornerBox::create(segments, size, 2.0);
+        assert!(
+            built.vertices.is_empty() && built.faces.is_empty(),
+            "{segments}"
+        );
     }
-    // past the most, the builder makes nothing rather than overflowing its grid's names
-    let built = RoundedCornerBox::create(most + 1, size, 2.0);
-    assert!(built.vertices.is_empty() && built.faces.is_empty());
 }

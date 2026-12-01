@@ -39,7 +39,8 @@ impl RoundedCornerBox {
         Mesh::from_vector3_list_and_indices(&round_box.vertices, &round_box.indices)
     }
 
-    /// The box's vertex and index lists for `segments` segments per rounded edge.
+    /// The box's vertex and index lists for `segments` segments per rounded edge; empty for a
+    /// count outside `1..=`[`RoundedCornerBox::MAX_SEGMENTS`].
     pub fn new(segments: i32, size_xyz: Vector3, radius: f64) -> Self {
         let mut round_box = RoundedCornerBox {
             indices: Vec::new(),
@@ -48,6 +49,9 @@ impl RoundedCornerBox {
             normals: Vec::new(),
             vertices: Vec::new(),
         };
+        if !(1..=Self::MAX_SEGMENTS).contains(&segments) {
+            return round_box;
+        }
         if segments == 1 {
             round_box.build_single_segment_box(size_xyz, radius);
         } else {
@@ -114,13 +118,14 @@ impl RoundedCornerBox {
         }
     }
 
-    /// Builds nothing where the grid cannot be named in `i32` (see [`MultiSegmentGrid::new`]).
+    /// Builds nothing where the grid cannot be named in `i32` (see [`MultiSegmentGrid::new`]),
+    /// which [`RoundedCornerBox::new`]'s segment range already rules out.
     fn build_multi_segment_box(&mut self, segments: i32, size_xyz: Vector3, radius_in: f64) {
         let Some(grid) = MultiSegmentGrid::new(segments, size_xyz, radius_in) else {
             return;
         };
         self.grid = grid;
-        self.index_to_verts = HashMap::with_capacity(self.grid.room as usize);
+        self.index_to_verts = HashMap::with_capacity(self.grid.placements as usize);
         for (axes, inversed_kid) in GRID_PLANES {
             self.add_grid_plane(segments, axes, inversed_kid);
         }
@@ -218,13 +223,13 @@ impl RoundedCornerBox {
     /// vertices through it gives.
     ///
     /// `None`, visiting nothing, for the inputs [`RoundedCornerBox::bounds`] refuses as not a box:
-    /// a size or radius that is not finite, a negative size or radius, or fewer than one segment;
-    /// and for more than [`RoundedCornerBox::MAX_SEGMENTS`] segments, which the builder cannot
-    /// make. Every other input answers, a side of -0 and the finest rounding included.
+    /// a size or radius that is not finite, a negative size or radius, or a segment count outside
+    /// `1..=`[`RoundedCornerBox::MAX_SEGMENTS`], for which the builder makes an empty mesh. Every
+    /// other input answers, a side of -0 and the finest rounding included.
     ///
-    /// It costs what placing the mesh's vertices costs, and a bit per name the grid has (about
-    /// 0.7 MB at 90 segments); [`RoundedCornerBox::bounds`] answers the untransformed bounds far
-    /// faster.
+    /// It costs what placing the mesh's vertices costs, and a bit per name the grid has, the cube
+    /// of twice the segment count (about 0.7 MB at 90 segments, 270 MB at the most);
+    /// [`RoundedCornerBox::bounds`] answers the untransformed bounds far faster.
     pub fn visit_vertices(
         segments: i32,
         size_xyz: Vector3,
@@ -233,7 +238,11 @@ impl RoundedCornerBox {
     ) -> Option<usize> {
         let finite = size_xyz.x.is_finite() && size_xyz.y.is_finite() && size_xyz.z.is_finite();
         let negative = size_xyz.x < 0.0 || size_xyz.y < 0.0 || size_xyz.z < 0.0 || radius < 0.0;
-        if !finite || !radius.is_finite() || negative || segments < 1 {
+        if !finite
+            || !radius.is_finite()
+            || negative
+            || !(1..=Self::MAX_SEGMENTS).contains(&segments)
+        {
             return None;
         }
         let mut count = 0;
@@ -274,19 +283,21 @@ impl RoundedCornerBox {
     /// bit for bit on all six numbers (as [`Mesh::get_axis_aligned_bounding_box`] reports them,
     /// from the f32 positions the mesh stores), without building it.
     ///
-    /// `None` for a size or radius that is not finite, a negative size or radius, fewer than one
-    /// segment, a box of more than one segment flat in a direction whose side or radius is -0
+    /// `None` for a size or radius that is not finite, a negative size or radius, a segment count
+    /// outside `1..=`[`RoundedCornerBox::MAX_SEGMENTS`] (the builder makes an empty mesh), a box of
+    /// more than one segment flat in a direction whose side or radius is -0
     /// (the sign of that zero then depends on the build), and a rounding so small against the box
     /// that its outermost vertices cannot be proved without building it: a radius below roughly
     /// `32 * (segments - 1)^2 * f64::EPSILON` times half the box's longest side (under a nanometre
     /// on a 20 mm box at 90 segments). A one-segment box answers for a side of -0 too.
-    ///
-    /// Past [`RoundedCornerBox::MAX_SEGMENTS`] segments the builder makes an empty mesh, so an
-    /// answer for such a count describes a mesh it does not make.
     pub fn bounds(segments: i32, size_xyz: Vector3, radius: f64) -> Option<AxisAlignedBoundingBox> {
         let finite = size_xyz.x.is_finite() && size_xyz.y.is_finite() && size_xyz.z.is_finite();
         let negative = size_xyz.x < 0.0 || size_xyz.y < 0.0 || size_xyz.z < 0.0 || radius < 0.0;
-        if !finite || !radius.is_finite() || negative || segments < 1 {
+        if !finite
+            || !radius.is_finite()
+            || negative
+            || !(1..=Self::MAX_SEGMENTS).contains(&segments)
+        {
             return None;
         }
         let (low, high) = if segments == 1 {
@@ -355,10 +366,11 @@ fn single_segment_polygons(mut each: impl FnMut(&[BevelCorner])) {
 }
 
 impl RoundedCornerBox {
-    /// The most segments [`RoundedCornerBox::create`] can build: past it the room the build
-    /// reserves for its grid points' names (three per name, see [`MultiSegmentGrid::new`])
-    /// overflows `i32`, and the builder makes an empty mesh.
-    pub const MAX_SEGMENTS: i32 = 447;
+    /// The most segments [`RoundedCornerBox::create`] can build; past it (and below one) it makes
+    /// an empty mesh. A build of `n` segments names its grid points with `i32` numbers below
+    /// `(2n)^3` ([`MultiSegmentGrid::new`]), which fits up to 645 segments. Its vertex and face
+    /// counts stay far below that.
+    pub const MAX_SEGMENTS: i32 = 645;
 }
 
 /// Which of a grid's names have been placed: one bit per name, set the first time.
@@ -399,22 +411,24 @@ struct MultiSegmentGrid {
     edge_count: i32,
     /// How many names the grid has: [`MultiSegmentGrid::name`] numbers every point below it.
     names: i32,
-    /// The room the build reserves for names, three per name.
-    room: i32,
+    /// How many points the six faces place, each face `edge_count` squared: every vertex is the
+    /// first point placed under its name, so the build never holds more vertices than this.
+    placements: i32,
     /// Per axis, the grid line each grid line is: lines a zero radius or a used-up side puts in one
     /// place are one line.
     grid_lines: [Vec<i32>; 3],
 }
 
 impl MultiSegmentGrid {
-    /// The grid, or `None` where its lines, names or the build's room for them do not fit `i32`
-    /// (past [`RoundedCornerBox::MAX_SEGMENTS`] segments) or there are fewer than none.
+    /// The grid of `segments` grid steps per rounded side (one less than the box's segments), or
+    /// `None` where its line, name or placement counts do not fit `i32` (past
+    /// [`RoundedCornerBox::MAX_SEGMENTS`] segments) or there are fewer than none.
     fn new(segments: i32, size_xyz: Vector3, radius_in: f64) -> Option<Self> {
         let edge_count = segments.checked_add(1)?.checked_mul(2)?;
         let names = edge_count
             .checked_mul(edge_count)?
             .checked_mul(edge_count)?;
-        let room = names.checked_mul(3)?;
+        let placements = edge_count.checked_mul(edge_count)?.checked_mul(6)?;
         if edge_count < 0 {
             return None;
         }
@@ -434,7 +448,7 @@ impl MultiSegmentGrid {
             face_xyz,
             edge_count,
             names,
-            room,
+            placements,
             grid_lines,
         })
     }
@@ -785,6 +799,15 @@ mod tests {
         );
         assert!(mesh.is_manifold(), "not closed");
         volume
+    }
+
+    #[test]
+    fn the_most_segments_are_the_most_a_grid_can_name() {
+        let size = Vector3::new(20.0, 20.0, 20.0);
+        // the grid has one step fewer per rounded side than the box has segments
+        let most = RoundedCornerBox::MAX_SEGMENTS;
+        assert!(MultiSegmentGrid::new(most - 1, size, 2.0).is_some());
+        assert!(MultiSegmentGrid::new(most, size, 2.0).is_none());
     }
 
     #[test]
