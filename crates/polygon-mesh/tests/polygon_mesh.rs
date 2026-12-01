@@ -77,5 +77,7 @@ mod surface_deviation_tests;
 mod test_picture;
 #[path = "polygon_mesh/transformed_bounds_exact_tests.rs"]
 mod transformed_bounds_exact_tests;
+#[path = "polygon_mesh/transformed_bounds_fold_tests.rs"]
+mod transformed_bounds_fold_tests;
 #[path = "polygon_mesh/uniform_face_color_tests.rs"]
 mod uniform_face_color_tests;

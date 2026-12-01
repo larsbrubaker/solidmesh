@@ -1,6 +1,10 @@
 //! `TransformedAabbCache`: the bounds of a mesh under a transform, remembered per transform.
 //! [`crate::Mesh::get_axis_aligned_bounding_box_transformed`] is the entry point.
 //!
+//! The measure itself is public ([`TransformedBoundsFold`], [`transformed_bounds`]), so a caller
+//! holding points rather than a mesh (a solid's vertices handed over before it is built, or a
+//! cached copy of them) gets bounds bit for bit equal to what the mesh would report.
+//!
 //! The bounds are exactly those of every vertex transformed, whatever the mesh's vertex order or
 //! triangulation. To stay fast they are measured over the vertices on or outside the mesh's
 //! convex hull (`processors::hull_bounds_points`), worked out once per mesh change; a vertex
@@ -64,10 +68,12 @@ impl TransformedAabbCache {
             return *aabb;
         }
 
-        let bounds = match self.bounds_points(mesh) {
-            Some(points) => calculate_bounds(&points, transform),
-            None => calculate_bounds(&mesh.vertices, transform),
-        };
+        let mut fold = TransformedBoundsFold::new(transform);
+        match self.bounds_points(mesh) {
+            Some(points) => points.iter().for_each(|&point| fold.include(point)),
+            None => mesh.vertices.iter().for_each(|&point| fold.include(point)),
+        }
+        let bounds = fold.bounds_or_unset();
         cache.push((transform, bounds));
         bounds
     }
@@ -94,25 +100,71 @@ impl TransformedAabbCache {
     }
 }
 
-fn calculate_bounds(vertices: &[Vector3Float], transform: Matrix4X4) -> AxisAlignedBoundingBox {
-    // calculate the aabb for the current transform
-    let mut min_xyz = Vector3::new(f64::MAX, f64::MAX, f64::MAX);
-    let mut max_xyz = Vector3::new(f64::MIN, f64::MIN, f64::MIN);
+/// The bounds of `points` carried through `transform`, measured exactly as
+/// [`crate::Mesh::get_axis_aligned_bounding_box_transformed`] measures a mesh's vertices; `None`
+/// when no point has three finite coordinates. See [`TransformedBoundsFold`].
+pub fn transformed_bounds(
+    points: impl IntoIterator<Item = Vector3Float>,
+    transform: Matrix4X4,
+) -> Option<AxisAlignedBoundingBox> {
+    let mut fold = TransformedBoundsFold::new(transform);
+    points.into_iter().for_each(|point| fold.include(point));
+    fold.bounds()
+}
 
-    for &position_in in vertices {
-        if !(position_in.x.is_finite() && position_in.y.is_finite() && position_in.z.is_finite()) {
-            continue;
+/// The bounds of points carried through a transform, fed one point at a time (from a visitor,
+/// or a list through [`transformed_bounds`]).
+///
+/// Each point is widened from f32 to f64, transformed with [`Vector3::transform`] and taken into
+/// the least and greatest corner with `min_f64`/`max_f64` (so of an equal -0 and +0 the least
+/// keeps -0 and the greatest +0, whatever the order). A point with a NaN or infinite coordinate
+/// is left out. While no transformed coordinate is NaN (a finite transform on points small
+/// enough not to overflow), the result does not depend on the order the points come in, so it
+/// equals the fold over every vertex of a mesh holding the same points: what the mesh reports.
+#[derive(Clone, Copy, Debug)]
+pub struct TransformedBoundsFold {
+    transform: Matrix4X4,
+    min_xyz: Vector3,
+    max_xyz: Vector3,
+    any: bool,
+}
+
+impl TransformedBoundsFold {
+    /// A fold of no points yet under `transform`.
+    pub fn new(transform: Matrix4X4) -> Self {
+        TransformedBoundsFold {
+            transform,
+            min_xyz: Vector3::new(f64::MAX, f64::MAX, f64::MAX),
+            max_xyz: Vector3::new(f64::MIN, f64::MIN, f64::MIN),
+            any: false,
         }
-        let position = Vector3::from_vector3_float(position_in).transform(transform);
-
-        min_xyz.x = min_f64(min_xyz.x, position.x);
-        min_xyz.y = min_f64(min_xyz.y, position.y);
-        min_xyz.z = min_f64(min_xyz.z, position.z);
-
-        max_xyz.x = max_f64(max_xyz.x, position.x);
-        max_xyz.y = max_f64(max_xyz.y, position.y);
-        max_xyz.z = max_f64(max_xyz.z, position.z);
     }
 
-    AxisAlignedBoundingBox::new(min_xyz, max_xyz)
+    /// Takes `point` in, unless a coordinate is NaN or infinite.
+    pub fn include(&mut self, point: Vector3Float) {
+        if !(point.x.is_finite() && point.y.is_finite() && point.z.is_finite()) {
+            return;
+        }
+        let position = Vector3::from_vector3_float(point).transform(self.transform);
+        self.any = true;
+
+        self.min_xyz.x = min_f64(self.min_xyz.x, position.x);
+        self.min_xyz.y = min_f64(self.min_xyz.y, position.y);
+        self.min_xyz.z = min_f64(self.min_xyz.z, position.z);
+
+        self.max_xyz.x = max_f64(self.max_xyz.x, position.x);
+        self.max_xyz.y = max_f64(self.max_xyz.y, position.y);
+        self.max_xyz.z = max_f64(self.max_xyz.z, position.z);
+    }
+
+    /// The bounds of the points taken in, or `None` when none was.
+    pub fn bounds(&self) -> Option<AxisAlignedBoundingBox> {
+        self.any.then(|| self.bounds_or_unset())
+    }
+
+    /// The bounds, or with no point taken in the inside-out box from `f64::MAX` to `f64::MIN`
+    /// that a mesh with no finite vertex reports.
+    fn bounds_or_unset(&self) -> AxisAlignedBoundingBox {
+        AxisAlignedBoundingBox::new(self.min_xyz, self.max_xyz)
+    }
 }

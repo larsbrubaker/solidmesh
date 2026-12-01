@@ -138,4 +138,4 @@ pub use mesh_edge_graph::{MeshEdge, MeshEdgeGraph, VertexFaceList};
 pub use mesh_edge_graph_steps::MeshEdgeGraphSteps;
 pub use mesh_editing::{ProgressCallback, UnionFind};
 pub use mesh_extensions::PositionNormal;
-pub use transformed_aabb_cache::TransformedAabbCache;
+pub use transformed_aabb_cache::{transformed_bounds, TransformedAabbCache, TransformedBoundsFold};
