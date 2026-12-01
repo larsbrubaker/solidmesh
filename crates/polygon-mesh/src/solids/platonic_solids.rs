@@ -1,8 +1,13 @@
-//! The Platonic solids as meshes.
+//! The Platonic solids as meshes, and the bounds a box mesh will have without building it
+//! ([`cube_bounds`]): the box's builder and its bounds place the eight corners through one
+//! function, so the two cannot disagree.
 
-use solidmesh_math::{math_helper, Matrix4X4, Vector2, Vector3, Vector3Float};
+use solidmesh_math::{
+    math_helper, AxisAlignedBoundingBox, Matrix4X4, Vector2, Vector3, Vector3Float,
+};
 
 use crate::mesh::Mesh;
+use crate::vector3_list;
 
 fn add(mesh: &mut Mesh, p: Vector3) {
     mesh.vertices.push(Vector3Float::from_vector3(p));
@@ -57,11 +62,29 @@ pub fn create_cube(x_scale: f64, y_scale: f64, z_scale: f64) -> Mesh {
     create_cube_vector(Vector3::new(x_scale, y_scale, z_scale))
 }
 
-/// A box of size `scale` centered on the origin.
-pub fn create_cube_vector(mut scale: Vector3) -> Mesh {
+/// The bounds [`create_cube`] gives the mesh it builds from the same three sizes, bit for bit
+/// on all six numbers, without building it: the eight corners placed as the builder places them,
+/// narrowed to the f32 the mesh stores and measured as [`Mesh::get_axis_aligned_bounding_box`]
+/// measures them. `None` only for a size that is not finite.
+pub fn cube_bounds(x_scale: f64, y_scale: f64, z_scale: f64) -> Option<AxisAlignedBoundingBox> {
+    cube_bounds_vector(Vector3::new(x_scale, y_scale, z_scale))
+}
+
+/// The bounds [`create_cube_vector`] gives the mesh it builds from `scale`, as [`cube_bounds`]
+/// gives them; `None` only for a size that is not finite.
+pub fn cube_bounds_vector(scale: Vector3) -> Option<AxisAlignedBoundingBox> {
+    if !(scale.x.is_finite() && scale.y.is_finite() && scale.z.is_finite()) {
+        return None;
+    }
+    let stored = cube_corners(scale).map(Vector3Float::from_vector3);
+    Some(vector3_list::bounds_f32(&stored))
+}
+
+/// The eight corners of a box of size `scale` centered on the origin, in the order
+/// [`create_cube_vector`] adds them as vertices.
+fn cube_corners(mut scale: Vector3) -> [Vector3; 8] {
     scale *= 0.5; // the cube is -1 to 1 and we want it to be -.5 to .5 so it is a unit cube.
-    let mut cube = Mesh::new();
-    for (x, y, z) in [
+    [
         (-1.0, -1.0, 1.0),
         (1.0, -1.0, 1.0),
         (1.0, 1.0, 1.0),
@@ -70,8 +93,15 @@ pub fn create_cube_vector(mut scale: Vector3) -> Mesh {
         (1.0, -1.0, -1.0),
         (1.0, 1.0, -1.0),
         (-1.0, 1.0, -1.0),
-    ] {
-        add(&mut cube, Vector3::new(x, y, z) * scale);
+    ]
+    .map(|(x, y, z)| Vector3::new(x, y, z) * scale)
+}
+
+/// A box of size `scale` centered on the origin.
+pub fn create_cube_vector(scale: Vector3) -> Mesh {
+    let mut cube = Mesh::new();
+    for corner in cube_corners(scale) {
+        add(&mut cube, corner);
     }
 
     for (v0, v1, v2) in [

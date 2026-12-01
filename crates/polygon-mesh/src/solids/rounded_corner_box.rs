@@ -4,10 +4,16 @@
 //! bevel corner, or a point of the grid), and every face is made of those vertices, so the box is
 //! closed by construction. Points that a zero radius, or a radius using up a whole side, puts in
 //! one place are given one name, and the faces that would have no area there are left out.
+//!
+//! [`RoundedCornerBox::bounds`] answers the bounds the built mesh will have without building it.
+//! It places the vertices that can be outermost through the same functions the builder places
+//! every vertex with (the clamped radius, the inset face, the grid step, a face's grid point and
+//! its push out onto the corner sphere), so the two cannot drift apart.
 
 use std::collections::HashMap;
 
-use solidmesh_math::Vector3;
+use solidmesh_math::ieee_math::{max_f64, min_f64};
+use solidmesh_math::{AxisAlignedBoundingBox, Vector3, Vector3Float};
 
 use crate::mesh::Mesh;
 
@@ -152,41 +158,14 @@ impl RoundedCornerBox {
         self.index_to_verts = HashMap::with_capacity(capacity);
         // A radius past half the smallest side cannot fit; the face inset, the grid step and the
         // corner spheres all use the clamped one, so the rounded edges meet the flat faces.
-        let min_size = size_xyz.x.min(size_xyz.y.min(size_xyz.z));
-        let radius = if radius_in > min_size / 2.0 {
-            min_size / 2.0
-        } else {
-            radius_in
-        };
+        let radius = clamped_radius(size_xyz, radius_in);
         self.radius = radius;
-        let dx = if segments > 0 {
-            radius / segments as f64
-        } else {
-            0.0
-        };
+        let dx = grid_step(segments, radius);
+        let face_xyz = inset_face(size_xyz, radius);
 
-        let face_xyz = (size_xyz / 2.0) - Vector3::new(radius, radius, radius);
-
-        // Grid line i along an axis is at -face - radius + i * dx for i up to `segments` (where it
-        // reaches -face), and the next `segments + 1` lines mirror those from +face out.
         for axis in 0..3 {
             self.grid_lines[axis] = (0..self.edge_count)
-                .map(|i| {
-                    let low = i <= segments;
-                    if radius == 0.0 {
-                        // every line of a rounded side is on the flat face's edge
-                        if low || face_xyz[axis] == 0.0 {
-                            segments
-                        } else {
-                            segments + 1
-                        }
-                    } else if face_xyz[axis] == 0.0 && i == segments + 1 {
-                        // the flat face has no width: its two edges are one line
-                        segments
-                    } else {
-                        i
-                    }
-                })
+                .map(|i| grid_line(i, segments, radius, face_xyz[axis]))
                 .collect();
         }
 
@@ -210,7 +189,6 @@ impl RoundedCornerBox {
         inversed_kid: usize,
     ) {
         let [a, b, fixed] = axes;
-        let sign = [-1.0, 1.0];
         let ks = [0, segments * 2 + 1];
         let s = segments;
 
@@ -222,55 +200,16 @@ impl RoundedCornerBox {
             g[fixed] = k;
             g
         };
-        let vector = |va: f64, vb: f64, vf: f64| {
-            let mut v = Vector3::new(0.0, 0.0, 0.0);
-            v[a] = va;
-            v[b] = vb;
-            v[fixed] = vf;
-            v
-        };
 
-        for kid in 0..2 {
-            let k = ks[kid];
+        for (kid, &k) in ks.iter().enumerate() {
             let inversed = kid == inversed_kid;
-            let origin = vector(
-                -face_xyz[a] - radius,
-                -face_xyz[b] - radius,
-                (face_xyz[fixed] + radius) * sign[kid],
-            );
-            let base_fixed = face_xyz[fixed] * sign[kid];
-            let far_a = 2.0 * face_xyz[a] + radius;
-            let far_b = 2.0 * face_xyz[b] + radius;
+            let face = FaceGrid::new(segments, face_xyz, radius, dx, axes, kid);
             for j in 0..=s {
                 for i in 0..=s {
-                    let (di, dj) = (dx * i as f64, dx * j as f64);
-                    let pos = origin + vector(di, dj, 0.0);
-                    self.add_vertex(
-                        grid(i, j, k),
-                        pos,
-                        vector(-face_xyz[a], -face_xyz[b], base_fixed),
-                    );
-
-                    let pos = origin + vector(di + far_a, dj, 0.0);
-                    self.add_vertex(
-                        grid(i + s + 1, j, k),
-                        pos,
-                        vector(face_xyz[a], -face_xyz[b], base_fixed),
-                    );
-
-                    let pos = origin + vector(di + far_a, dj + far_b, 0.0);
-                    self.add_vertex(
-                        grid(i + s + 1, j + s + 1, k),
-                        pos,
-                        vector(face_xyz[a], face_xyz[b], base_fixed),
-                    );
-
-                    let pos = origin + vector(di, dj + far_b, 0.0);
-                    self.add_vertex(
-                        grid(i, j + s + 1, k),
-                        pos,
-                        vector(-face_xyz[a], face_xyz[b], base_fixed),
-                    );
+                    for quadrant in 0..4 {
+                        let point = face.point(i, j, quadrant);
+                        self.add_vertex(grid(point.i, point.j, k), point.pos, point.base);
+                    }
                 }
             }
 
@@ -334,20 +273,311 @@ impl RoundedCornerBox {
         }
         self.index_to_verts.insert(pidx, self.vertices.len() as i32);
 
-        let mut dir = pos - base_pos;
-        if dir.length_squared() > 0.0 {
-            dir.normalize();
-            self.vertices.push(base_pos + dir * self.radius);
-            self.normals.push(dir);
-        } else {
-            self.vertices.push(pos);
-            self.normals.push(pos.get_normal());
-        }
+        let (vertex, normal) = rounded_vertex(pos, base_pos, self.radius);
+        self.vertices.push(vertex);
+        self.normals.push(normal);
     }
 
     fn translate_indices(&self, ijk: [i32; 3]) -> i32 {
         self.index_to_verts[&self.grid_index(ijk)]
     }
+}
+
+impl RoundedCornerBox {
+    /// The bounds [`RoundedCornerBox::create`] gives the mesh it builds from the same arguments,
+    /// bit for bit on all six numbers (as [`Mesh::get_axis_aligned_bounding_box`] reports them,
+    /// from the f32 positions the mesh stores), without building it.
+    ///
+    /// `None` for a size or radius that is not finite, a negative size or radius, fewer than one
+    /// segment, a box of more than one segment flat in a direction whose side or radius is -0
+    /// (the sign of that zero then depends on the build), and a rounding so small against the box
+    /// that its outermost vertices cannot be proved without building it: a radius below roughly
+    /// `32 * (segments - 1)^2 * f64::EPSILON` times half the box's longest side (under a nanometre
+    /// on a 20 mm box at 90 segments). A one-segment box answers for a side of -0 too.
+    ///
+    /// From about 448 segments the builder's own vertex-capacity product overflows `i32`, so an
+    /// answer for such a count describes a mesh the builder cannot make.
+    pub fn bounds(segments: i32, size_xyz: Vector3, radius: f64) -> Option<AxisAlignedBoundingBox> {
+        let finite = size_xyz.x.is_finite() && size_xyz.y.is_finite() && size_xyz.z.is_finite();
+        let negative = size_xyz.x < 0.0 || size_xyz.y < 0.0 || size_xyz.z < 0.0 || radius < 0.0;
+        if !finite || !radius.is_finite() || negative || segments < 1 {
+            return None;
+        }
+        let (low, high) = if segments == 1 {
+            // Every single segment vertex is a sign times either half the side or half the side
+            // less the clamped radius (at most half the smallest side), and each face's corners
+            // sit at plus and minus half its side. Ordered per axis, so a side of -0 measures from
+            // -0 to +0 as the mesh does (its corners are -1 * -0 and +1 * -0).
+            let half = Vector3::new(size_xyz.x / 2.0, size_xyz.y / 2.0, size_xyz.z / 2.0);
+            let axis = |a: usize| (min_f64(-half[a], half[a]), max_f64(-half[a], half[a]));
+            let [(x0, x1), (y0, y1), (z0, z1)] = [axis(0), axis(1), axis(2)];
+            (Vector3::new(x0, y0, z0), Vector3::new(x1, y1, z1))
+        } else {
+            multi_segment_extents(segments - 1, size_xyz, radius)?
+        };
+        let stored = |v: Vector3| Vector3::from_vector3_float(Vector3Float::from_vector3(v));
+        Some(AxisAlignedBoundingBox::new(stored(low), stored(high)))
+    }
+}
+
+/// The radius the multi-segment build rounds with: a radius past half the smallest side cannot
+/// fit, and the face inset, the grid step and the corner spheres all use the clamped one, so the
+/// rounded edges meet the flat faces.
+fn clamped_radius(size_xyz: Vector3, radius_in: f64) -> f64 {
+    let min_size = size_xyz.x.min(size_xyz.y.min(size_xyz.z));
+    if radius_in > min_size / 2.0 {
+        min_size / 2.0
+    } else {
+        radius_in
+    }
+}
+
+/// Half the box less the radius on each axis: the corners of the flat part of each face.
+fn inset_face(size_xyz: Vector3, radius: f64) -> Vector3 {
+    (size_xyz / 2.0) - Vector3::new(radius, radius, radius)
+}
+
+/// The distance between grid lines across a rounded side of `segments` grid steps.
+fn grid_step(segments: i32, radius: f64) -> f64 {
+    if segments > 0 {
+        radius / segments as f64
+    } else {
+        0.0
+    }
+}
+
+/// The grid line that grid line `i` along an axis is. Line i is at -face - radius + i * dx for i
+/// up to `segments` (where it reaches -face), and the next `segments + 1` lines mirror those from
+/// +face out; lines a zero radius or a flat face of no width puts in one place are one line.
+fn grid_line(i: i32, segments: i32, radius: f64, face: f64) -> i32 {
+    let low = i <= segments;
+    if radius == 0.0 {
+        // every line of a rounded side is on the flat face's edge
+        if low || face == 0.0 {
+            segments
+        } else {
+            segments + 1
+        }
+    } else if face == 0.0 && i == segments + 1 {
+        // the flat face has no width: its two edges are one line
+        segments
+    } else {
+        i
+    }
+}
+
+/// Where a grid point at `pos` is placed, and its normal: pushed out from `base`, the inset face
+/// corner it rounds about, to the radius along the direction from that corner. A point on its
+/// corner stays where it is.
+fn rounded_vertex(pos: Vector3, base: Vector3, radius: f64) -> (Vector3, Vector3) {
+    let mut dir = pos - base;
+    if dir.length_squared() > 0.0 {
+        dir.normalize();
+        (base + dir * radius, dir)
+    } else {
+        (pos, pos.get_normal())
+    }
+}
+
+/// One face of the pair normal to `axes[2]` (`kid` 0 the low one, 1 the high one) as a grid of
+/// points before they are rounded: four quadrants of `segments + 1` by `segments + 1` points, one
+/// around each corner of the flat part of the face.
+struct FaceGrid {
+    axes: [usize; 3],
+    segments: i32,
+    face_xyz: Vector3,
+    dx: f64,
+    origin: Vector3,
+    base_fixed: f64,
+    far_a: f64,
+    far_b: f64,
+}
+
+/// A point of a [`FaceGrid`]: its grid indices along the face's two axes, where it lies before
+/// rounding, and the inset corner it is rounded about.
+struct GridPoint {
+    i: i32,
+    j: i32,
+    pos: Vector3,
+    base: Vector3,
+}
+
+impl FaceGrid {
+    fn new(
+        segments: i32,
+        face_xyz: Vector3,
+        radius: f64,
+        dx: f64,
+        axes: [usize; 3],
+        kid: usize,
+    ) -> Self {
+        let [a, b, fixed] = axes;
+        let sign = [-1.0, 1.0];
+        let mut grid = FaceGrid {
+            axes,
+            segments,
+            face_xyz,
+            dx,
+            origin: Vector3::new(0.0, 0.0, 0.0),
+            base_fixed: face_xyz[fixed] * sign[kid],
+            far_a: 2.0 * face_xyz[a] + radius,
+            far_b: 2.0 * face_xyz[b] + radius,
+        };
+        grid.origin = grid.vector(
+            -face_xyz[a] - radius,
+            -face_xyz[b] - radius,
+            (face_xyz[fixed] + radius) * sign[kid],
+        );
+        grid
+    }
+
+    /// A vector from its parts along the face's two axes and the axis the face is normal to.
+    fn vector(&self, va: f64, vb: f64, vf: f64) -> Vector3 {
+        let [a, b, fixed] = self.axes;
+        let mut v = Vector3::new(0.0, 0.0, 0.0);
+        v[a] = va;
+        v[b] = vb;
+        v[fixed] = vf;
+        v
+    }
+
+    /// Point (i, j) of quadrant 0 (low a, low b), 1 (high a, low b), 2 (high a, high b) or 3
+    /// (low a, high b).
+    fn point(&self, i: i32, j: i32, quadrant: usize) -> GridPoint {
+        let [a, b, _] = self.axes;
+        let (s, face) = (self.segments, self.face_xyz);
+        let (di, dj) = (self.dx * i as f64, self.dx * j as f64);
+        let (i, j, along_a, along_b, side_a, side_b) = match quadrant {
+            0 => (i, j, di, dj, -face[a], -face[b]),
+            1 => (i + s + 1, j, di + self.far_a, dj, face[a], -face[b]),
+            2 => (
+                i + s + 1,
+                j + s + 1,
+                di + self.far_a,
+                dj + self.far_b,
+                face[a],
+                face[b],
+            ),
+            _ => (i, j + s + 1, di, dj + self.far_b, -face[a], face[b]),
+        };
+        GridPoint {
+            i,
+            j,
+            pos: self.origin + self.vector(along_a, along_b, 0.0),
+            base: self.vector(side_a, side_b, self.base_fixed),
+        }
+    }
+}
+
+/// The least and greatest coordinates of the vertices a multi-segment build of `segments` grid
+/// steps per rounded side places, as f64 before the mesh stores them.
+///
+/// With no rounding left every vertex is a corner of the box, exactly plus or minus the inset
+/// face. With a radius, the outermost vertices along each axis are among the four in the middle
+/// of the faces normal to it (the corners of their flat part, pushed straight out by the radius),
+/// which land within a few f64 steps of half the side, not on it. Those four are placed here as
+/// the build places them, the first of two that share a grid line kept as the build keeps it, and
+/// [`outer_margin_holds`] proves every other vertex lies strictly inside them.
+fn multi_segment_extents(
+    segments: i32,
+    size_xyz: Vector3,
+    radius_in: f64,
+) -> Option<(Vector3, Vector3)> {
+    let radius = clamped_radius(size_xyz, radius_in);
+    let face_xyz = inset_face(size_xyz, radius);
+    if radius == 0.0 {
+        let (mut low, mut high) = (-face_xyz, face_xyz);
+        for axis in 0..3 {
+            if face_xyz[axis] == 0.0 {
+                // A side of zero: every grid point on it is a sum ending in +0, so the build puts
+                // all of them at +0, when the side and the radius are +0. A -0 among them could
+                // come out either way.
+                let positive_zero = |value: f64| value.to_bits() == 0;
+                if !(positive_zero(size_xyz[axis]) && positive_zero(radius)) {
+                    return None;
+                }
+                (low[axis], high[axis]) = (0.0, 0.0);
+            }
+        }
+        return Some((low, high));
+    }
+    let dx = grid_step(segments, radius);
+    let s = segments;
+    let mut low = Vector3::new(0.0, 0.0, 0.0);
+    let mut high = Vector3::new(0.0, 0.0, 0.0);
+    // the build's three face pairs, by which axes their grids run along
+    for axes in [[0, 1, 2], [0, 2, 1], [1, 2, 0]] {
+        let [a, b, fixed] = axes;
+        let mut middle = [0.0; 2];
+        for (kid, extreme) in middle.iter_mut().enumerate() {
+            let face = FaceGrid::new(segments, face_xyz, radius, dx, axes, kid);
+            // The middle four in the order the build's loops reach them: grid point (s+1, s+1)
+            // from quadrant 2 at (0, 0), (s, s+1) from quadrant 3 at (s, 0), (s+1, s) from
+            // quadrant 1 at (0, s) and (s, s) from quadrant 0 at (s, s).
+            let mut seen: [Option<(i32, i32)>; 4] = [None; 4];
+            let mut outermost: Option<f64> = None;
+            let middle_four = [(0, 0, 2), (s, 0, 3), (0, s, 1), (s, s, 0)];
+            for (n, (i, j, quadrant)) in middle_four.into_iter().enumerate() {
+                let point = face.point(i, j, quadrant);
+                let key = (
+                    grid_line(point.i, s, radius, face_xyz[a]),
+                    grid_line(point.j, s, radius, face_xyz[b]),
+                );
+                if seen.contains(&Some(key)) {
+                    continue;
+                }
+                seen[n] = Some(key);
+                let coordinate = rounded_vertex(point.pos, point.base, radius).0[fixed];
+                outermost = Some(match outermost {
+                    None => coordinate,
+                    Some(was) if kid == 0 => min_f64(was, coordinate),
+                    Some(was) => max_f64(was, coordinate),
+                });
+            }
+            *extreme = outermost?;
+        }
+        if !(middle[0].is_finite() && middle[1].is_finite())
+            || !outer_margin_holds(face_xyz, radius, dx, axes, middle)
+        {
+            return None;
+        }
+        low[fixed] = middle[0];
+        high[fixed] = middle[1];
+    }
+    Some((low, high))
+}
+
+/// Whether every vertex other than the middle four of the faces normal to `axes[2]` is proved to
+/// lie strictly inside `middle`, the least and greatest coordinates of those along that axis.
+///
+/// Every vertex is an inset corner (at most `face` out along the axis) pushed by the radius along
+/// a direction. A push pointing inward along the axis leaves the vertex no further out than its
+/// corner. A push pointing outward has a part along the axis of at most the radius (plus
+/// rounding), and for every vertex but the middle four a part across it of at least one grid step
+/// `dx` (less rounding): on the face's own grid every other point is at least one step off its
+/// corner across, and the points of the other faces' grids are a whole radius off. So it reaches
+/// at most `face + radius * cos`, the cosine of the least tilt, plus rounding. The rounding
+/// allowances are several times the most the handful of f64 operations that place a vertex can
+/// drift on numbers this size.
+fn outer_margin_holds(
+    face_xyz: Vector3,
+    radius: f64,
+    dx: f64,
+    axes: [usize; 3],
+    middle: [f64; 2],
+) -> bool {
+    let [a, b, fixed] = axes;
+    let eps = f64::EPSILON;
+    let along = face_xyz[fixed];
+    let across = face_xyz[a].max(face_xyz[b]);
+    let most_along = radius + 8.0 * eps * (along + radius);
+    let least_across = dx - 16.0 * eps * (across + radius);
+    if least_across <= 0.0 {
+        return false;
+    }
+    let cos = most_along / (most_along * most_along + least_across * least_across).sqrt();
+    let reach = along + radius * cos + 16.0 * eps * (along + radius);
+    reach < -middle[0] && reach < middle[1]
 }
 
 /// A corner of the single segment box's faces: the octant it is in (a sign per axis) and the
