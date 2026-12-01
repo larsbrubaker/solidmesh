@@ -132,7 +132,9 @@ fn hull_points_suffice(transform: Matrix4X4) -> bool {
     let rows = [transform.row0, transform.row1, transform.row2];
     let largest =
         |entry: fn(&Vector4) -> f64| rows.iter().map(|row| entry(row).abs()).fold(0.0, f64::max);
-    // a NaN entry reaches no further than zero, so such a transform measures every vertex
+    // `f64::max` passes over a NaN entry, so a column such as [NaN, 1, 0] reaches 1 and takes
+    // the hull's points; that is harmless, as a NaN entry makes the axis it feeds NaN, which the
+    // bit-for-bit claim leaves out
     [
         largest(|row| row.x),
         largest(|row| row.y),
