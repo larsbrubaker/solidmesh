@@ -166,3 +166,26 @@ fn vertices_refuse_what_is_not_a_finite_box() {
     assert!(refused(9, Vector3::new(1.0, -1.0, 1.0), 0.1));
     assert_eq!(visits, 0, "a refused box visits nothing");
 }
+
+#[test]
+fn vertices_stop_at_the_most_segments_the_builder_can_make() {
+    let size = Vector3::new(20.0, 20.0, 20.0);
+    let most = RoundedCornerBox::MAX_SEGMENTS;
+    let count = RoundedCornerBox::visit_vertices(most, size, 2.0, |_| {});
+    assert!(
+        count.is_some_and(|count| count > 0),
+        "{most} segments answer"
+    );
+    for segments in [most + 1, 645, 646, i32::MAX] {
+        let mut visits = 0;
+        let count = RoundedCornerBox::visit_vertices(segments, size, 2.0, |_| visits += 1);
+        assert_eq!(
+            (count, visits),
+            (None, 0),
+            "{segments} segments are refused"
+        );
+    }
+    // past the most, the builder makes nothing rather than overflowing its grid's names
+    let built = RoundedCornerBox::create(most + 1, size, 2.0);
+    assert!(built.vertices.is_empty() && built.faces.is_empty());
+}
