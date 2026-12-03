@@ -71,6 +71,8 @@ mod solid_checks;
 mod split_volumes_tests;
 #[path = "polygon_mesh/stl_parse_yield_tests.rs"]
 mod stl_parse_yield_tests;
+#[path = "polygon_mesh/stl_sliver_tests.rs"]
+mod stl_sliver_tests;
 #[path = "polygon_mesh/surface_deviation_tests.rs"]
 mod surface_deviation_tests;
 #[path = "polygon_mesh/test_picture.rs"]

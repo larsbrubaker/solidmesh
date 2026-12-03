@@ -7,6 +7,10 @@
 //! callback, so every load can be cancelled; a chunk is about one frame of parsing, and no
 //! clock is needed (a clock is not available on wasm32). A file that is too short, truncated,
 //! cancelled or fails to parse is an [`StlError`].
+//!
+//! Corners at one exact position share a vertex. Every triangle the file holds is kept, slivers
+//! of no area included, so a closed file reads as a closed mesh; only a triangle with two
+//! corners at one point is left out, which removes its edges in pairs.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -236,11 +240,7 @@ impl<'a> StlParse<'a> {
     }
 
     fn get_index(&mut self, position: Vector3) -> i32 {
-        let key = (
-            f64_key(position.x),
-            f64_key(position.y),
-            f64_key(position.z),
-        );
+        let key = position_key(position);
         let vertices = &mut self.mesh.vertices;
         *self.position_to_index.entry(key).or_insert_with(|| {
             vertices.push(Vector3Float::from_vector3(position));
@@ -248,13 +248,21 @@ impl<'a> StlParse<'a> {
         })
     }
 
+    /// Adds the file's triangle unless two of its corners are one point. A sliver (three
+    /// distinct corners on or near one line) is kept: its edges pair with its neighbours', so
+    /// leaving it out would open a hole of three edges in a closed file. A triangle with a
+    /// repeated corner walks its one real edge both ways, so leaving it out removes its edges
+    /// in pairs and a closed file stays closed. Corners are compared by the key that merges
+    /// them into one vertex, before any is added, so a left-out triangle adds no vertex.
     fn add_triangle(&mut self, corners: [Vector3; 3]) {
-        if !Vector3::collinear(corners[0], corners[1], corners[2]) {
-            let iv0 = self.get_index(corners[0]);
-            let iv1 = self.get_index(corners[1]);
-            let iv2 = self.get_index(corners[2]);
-            self.mesh.faces.add(iv0, iv1, iv2, &self.mesh.vertices);
+        let [k0, k1, k2] = corners.map(position_key);
+        if k0 == k1 || k1 == k2 || k2 == k0 {
+            return;
         }
+        let iv0 = self.get_index(corners[0]);
+        let iv1 = self.get_index(corners[1]);
+        let iv2 = self.get_index(corners[2]);
+        self.mesh.faces.add(iv0, iv1, iv2, &self.mesh.vertices);
     }
 
     /// Returns true at the end of the text.
@@ -340,6 +348,15 @@ impl<'a> StlParse<'a> {
             }
         }
     }
+}
+
+/// The key corners share a vertex by: their exact position, with -0 and 0 alike.
+fn position_key(position: Vector3) -> (u64, u64, u64) {
+    (
+        f64_key(position.x),
+        f64_key(position.y),
+        f64_key(position.z),
+    )
 }
 
 /// The three numbers after "vertex": each runs from the first non-space to the next space;
