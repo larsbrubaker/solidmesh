@@ -151,3 +151,41 @@ fn test_get_hash_code() {
         assert!(hash_of(&a) == hash_of(&b));
     }
 }
+
+/// Lightening, darkening or desaturating a see-through colour keeps it see-through: a 16%
+/// black shade darkened for a hovered button must stay a 16% shade, not become an opaque
+/// black box over the label.
+#[test]
+fn hsl_adjustments_keep_the_colors_alpha() {
+    let shades = [
+        Color::rgba(0, 0, 0, 0x28),
+        Color::rgba(255, 255, 255, 0x40),
+        Color::rgba(0x26, 0x8B, 0xD2, 0x80),
+        Color::rgba(0xDC, 0x32, 0x2F, 0),
+        Color::rgba(0xDC, 0x32, 0x2F, 255),
+    ];
+    for shade in shades {
+        let alpha = shade.alpha0_to_1();
+        assert_eq!(shade.adjust_lightness(0.8).alpha0_to_1(), alpha, "{shade}");
+        assert_eq!(shade.adjust_lightness(1.2).alpha0_to_1(), alpha, "{shade}");
+        assert_eq!(shade.with_lightness(0.3).alpha0_to_1(), alpha, "{shade}");
+        assert_eq!(shade.adjust_saturation(0.5).alpha0_to_1(), alpha, "{shade}");
+        assert_eq!(
+            shade.adjust_lightness(0.8).to_color().alpha,
+            shade.alpha,
+            "{shade}"
+        );
+
+        let float = shade.to_color_f();
+        assert_eq!(float.adjust_lightness(0.9).alpha, float.alpha, "{shade}");
+        assert_eq!(float.with_lightness(0.7).alpha, float.alpha, "{shade}");
+        assert_eq!(float.adjust_saturation(1.5).alpha, float.alpha, "{shade}");
+    }
+    // The colour channels are what they were for an opaque input.
+    let opaque = Color::rgba(0x26, 0x8B, 0xD2, 255).adjust_lightness(0.8);
+    let shade = Color::rgba(0x26, 0x8B, 0xD2, 0x80).adjust_lightness(0.8);
+    assert_eq!(
+        (shade.red, shade.green, shade.blue),
+        (opaque.red, opaque.green, opaque.blue)
+    );
+}

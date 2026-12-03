@@ -88,7 +88,7 @@ pub trait ColorType: Copy {
     }
 
     /// Lighten or darken by 5%
-    /// steps (at most 30) until the contrast with `fixed_color` is reached.
+    /// steps (at most 30) until the contrast with `fixed_color` is reached. The alpha is kept.
     fn with_contrast<C: ColorType>(&self, fixed_color: &C, minimum_required_contrast: f64) -> Self {
         let mut color_to_adjust = *self;
         let mut contrast = color_to_adjust.contrast(fixed_color);
@@ -109,19 +109,23 @@ pub trait ColorType: Copy {
         color_to_adjust
     }
 
+    /// This colour with its saturation scaled; its alpha is kept.
     fn adjust_saturation(&self, saturation_multiplier: f64) -> ColorF {
         let (h, s, l) = self.to_color_f().get_hsl();
-        ColorF::from_hsl(h, s * saturation_multiplier, l, 1.0)
+        ColorF::from_hsl(h, s * saturation_multiplier, l, self.alpha0_to_1() as f64)
     }
 
+    /// This colour at the given lightness; its alpha is kept.
     fn with_lightness(&self, lightness: f64) -> ColorF {
         let (h, s, _) = self.to_color_f().get_hsl();
-        ColorF::from_hsl(h, s, lightness, 1.0)
+        ColorF::from_hsl(h, s, lightness, self.alpha0_to_1() as f64)
     }
 
+    /// This colour with its lightness scaled; its alpha is kept, so a see-through shade
+    /// darkened or lightened stays see-through.
     fn adjust_lightness(&self, lightness_multiplier: f64) -> ColorF {
         let (h, s, l) = self.to_color_f().get_hsl();
-        ColorF::from_hsl(h, s, l * lightness_multiplier, 1.0)
+        ColorF::from_hsl(h, s, l * lightness_multiplier, self.alpha0_to_1() as f64)
     }
 }
 
