@@ -4,7 +4,11 @@
 //! mattercad-model because it is built on the crate's `g3` pieces (the AABB tree's
 //! nearest-pair search in `dmesh_aabb_tree3_pairs`, the triangle-triangle distance in
 //! `dist_triangle3_triangle3`, and the fast winding number in `fast_winding`), and on the boolean
-//! kernel (`csg`) for telling a touch from a crossing. The AI tool's `measure` reads it;
+//! kernel (`csg`) for telling a touch from a crossing: surfaces that meet overlap only where
+//! some point of their shared solid's surface lies deeper inside one of the solids than
+//! coordinate rounding explains (f32 steps of the largest coordinate,
+//! `rounding_contact_tolerance`) or than a caller's own tolerance
+//! (`between_with_contact_tolerance`). The AI tool's `measure` reads it;
 //! `point_distances` answers point-to-surface distances over the same tree, and
 //! `point_triangle_distance_sqr` exposes the single point-triangle distance.
 //!
@@ -56,20 +60,64 @@ pub struct MeshDistanceResult {
 /// so coincident faces land within it.
 pub const CONTACT_TOLERANCE: f64 = 1e-5;
 
-/// A shared volume at or under this (mm³) is a touch, not an
-/// overlap.
-const OVERLAP_VOLUME_TOLERANCE: f64 = 1e-4;
+/// How many f32 steps of the largest coordinate two faces meant to meet may end up apart.
+/// Rounding to nearest moves a corner by at most half a step, but a corner passes through
+/// several roundings (a typed position, a transform, the f32 store, the boolean's own cut
+/// points), and the two faces round independently, so their errors add: four roundings on each
+/// side reach four steps. Coordinates below the largest have smaller steps, which is further
+/// margin.
+const CORNER_ROUNDINGS: f64 = 4.0;
+
+/// How deep two meshes may cross and still be a touch, from coordinate rounding alone: two
+/// faces meant to lie in one plane can end up crossed by as much as their corners were rounded,
+/// and an f32 step grows with the coordinate's size (one step at 3 mm is 2.4e-7 mm, at 240 mm
+/// 1.5e-5 mm). It is `CORNER_ROUNDINGS` f32 steps of the largest
+/// coordinate magnitude in either mesh (turning a part mixes its axes' rounding, so the largest
+/// bounds every one), and never under `CONTACT_TOLERANCE`, so a crossing reads touching as deep
+/// as a gap still reads meeting. It stays under 1.2e-4 mm for parts within 250 mm of the
+/// origin, so a 0.001 mm sink there still overlaps.
+pub fn rounding_contact_tolerance(a: &Mesh, b: &Mesh) -> f64 {
+    let mut reach = 0.0f64;
+    for v in a.vertices.iter().chain(b.vertices.iter()) {
+        for axis in [v.x, v.y, v.z] {
+            let magnitude = f64::from(axis).abs();
+            // A non-finite corner has no rounding scale to give.
+            if magnitude.is_finite() {
+                reach = reach.max(magnitude);
+            }
+        }
+    }
+    (CORNER_ROUNDINGS * f64::from(f32::EPSILON) * reach).max(CONTACT_TOLERANCE)
+}
 
 /// Measures `a` against `b` with one AABB tree each (the trees' nearest
 /// triangle pair search), so large meshes answer quickly. Containment is a winding-number test of
 /// one corner of each body (each connected surface; with the surfaces apart, a body with one
 /// corner inside the other solid lies wholly inside it), which assumes closed meshes; surfaces
-/// that meet are told apart from surfaces that cross by the
-/// volume of their boolean intersection. `None` when either mesh has no faces (there is no
-/// surface to measure). A cancelled token is `Err(Cancelled)`.
+/// that meet are told apart from surfaces that cross by how deep their boolean intersection
+/// reaches into either solid, a touch while no deeper than coordinate rounding explains
+/// ([`rounding_contact_tolerance`]): a lid resting on a plate whose corners rounded it one f32
+/// step into the plate touches. `None` when either mesh has no faces (there is no surface to
+/// measure). A cancelled token is `Err(Cancelled)`.
 pub fn between(
     a: &Mesh,
     b: &Mesh,
+    cancel: &CancelToken,
+) -> Result<Option<MeshDistanceResult>, BooleanError> {
+    between_with_contact_tolerance(a, b, rounding_contact_tolerance(a, b), cancel)
+}
+
+/// [`between`] with the caller's own `contact_tolerance` (mm): surfaces that meet whose shared
+/// solid reaches no deeper than it into either solid touch, and a deeper crossing overlaps. A caller whose parts carry more
+/// error than f32 rounding (positions snapped to a coarser step, a mesh exported from a
+/// tessellated curve) passes that error; passing less than [`rounding_contact_tolerance`] lets
+/// rounding alone read as overlap. It does not move where surfaces count as meeting
+/// (`CONTACT_TOLERANCE`): a gap is reported as its distance whatever the tolerance. A NaN
+/// tolerance is no depth at all, so every crossing reads as overlap.
+pub fn between_with_contact_tolerance(
+    a: &Mesh,
+    b: &Mesh,
+    contact_tolerance: f64,
     cancel: &CancelToken,
 ) -> Result<Option<MeshDistanceResult>, BooleanError> {
     if a.faces.is_empty() || b.faces.is_empty() {
@@ -111,7 +159,7 @@ pub fn between(
         surface_distance: 0.0,
         nearest_on_a: on_a,
         nearest_on_b: on_b,
-        overlap: surfaces_cross(a, b, cancel)?,
+        overlap: surfaces_cross(a, b, [&tree_a, &tree_b], contact_tolerance, cancel)?,
         a_inside_b: false,
         b_inside_a: false,
         a_partly_inside_b: false,
@@ -223,24 +271,75 @@ pub fn point_triangle_distance_sqr(triangle: &[[f64; 3]; 3], point: [f64; 3]) ->
     tri_distance_sqr(triangle, point)
 }
 
-/// Surfaces that meet either just touch (a part resting on another) or
-/// cross; only crossing leaves a shared volume. A mesh the boolean kernel refuses cannot be told
-/// apart, so meeting counts as overlap.
-fn surfaces_cross(a: &Mesh, b: &Mesh, cancel: &CancelToken) -> Result<bool, BooleanError> {
-    // Polygon processing at the default resolution: the overlap only needs a volume.
+/// The area budget of samples `surfaces_cross` measures the depth at, spread evenly over the
+/// shared solid's surface: about every 1.25 mm over a 40 mm square contact, every 9 mm over a
+/// 300 mm one. On its own it would leave a small face beside a broad contact with only its
+/// corners, so [`MIN_DEPTH_STEPS`] sets a floor per face.
+const DEPTH_SAMPLES: usize = 4096;
+
+/// The fewest lattice steps along each face's longest edge `surfaces_cross` samples, whatever
+/// the area budget gives: every point of a face then lies within a quarter of its longest edge
+/// of a sample.
+const MIN_DEPTH_STEPS: usize = 4;
+
+/// Surfaces that meet either just touch (a part resting on another) or cross; a crossing is
+/// real only where the shared solid reaches deeper into one of the solids than
+/// `contact_tolerance`. Every point of the shared solid's surface lies on one solid's surface
+/// and inside the other, so its distance to the farther of the two surfaces is how deep it sits
+/// in the other solid: a rounding-thin slab under a lid sits a step deep everywhere, while a
+/// peg sunk below the lid's slab reaches its full sink at its bottom, connected to the slab or
+/// not. Neither volume nor average thickness can tell those apart, as both spread a small sink
+/// over a broad contact. The depth is read at every corner of the shared solid and on a lattice
+/// over each face ([`surface_samples`]), because where faces of the two solids line up, every
+/// corner of the shared solid can lie on both surfaces while the inside of a face is deep (two
+/// boxes pushed sideways into each other). Depth changes by at most the distance moved along
+/// the surface, so a face sampled every `h` (the finer of [`DEPTH_SAMPLES`]' spacing and a
+/// [`MIN_DEPTH_STEPS`] share of its longest edge) shows any point deeper than the tolerance by
+/// more than `h`; a crossing of even depth, as two parts pushed into each other make, is that
+/// deep across the whole face but a rim as wide as the depth, so any lattice point inside the
+/// rim finds it. Rounding of the boolean's cut corners moves them off
+/// the surfaces by under half an f32 step, which the tolerance covers. A mesh the boolean kernel
+/// refuses cannot be told apart, so meeting counts as overlap.
+fn surfaces_cross(
+    a: &Mesh,
+    b: &Mesh,
+    trees: [&DMeshAABBTree3; 2],
+    contact_tolerance: f64,
+    cancel: &CancelToken,
+) -> Result<bool, BooleanError> {
     let shared = boolean_processing::do_array(
         &[(a, Matrix4X4::IDENTITY), (b, Matrix4X4::IDENTITY)],
         CsgModes::Intersect,
         cancel,
         &BooleanOptions::default(),
     );
-    match shared {
-        Ok(shared) => {
-            Ok(!shared.faces.is_empty() && shared.get_volume().abs() > OVERLAP_VOLUME_TOLERANCE)
+    let shared = match shared {
+        Ok(shared) => shared,
+        Err(BooleanError::Cancelled) => return Err(BooleanError::Cancelled),
+        Err(_) => return Ok(true),
+    };
+    let (points, _) = surface_samples(&shared, DEPTH_SAMPLES, MIN_DEPTH_STEPS);
+    for point in points {
+        let query = [point.x, point.y, point.z];
+        let depth = trees
+            .iter()
+            .map(|tree| distance_to_surface(tree, query))
+            .fold(0.0, f64::max);
+        // No depth is within a NaN tolerance, so any shared solid overlaps.
+        if depth > contact_tolerance || contact_tolerance.is_nan() {
+            return Ok(true);
         }
-        Err(BooleanError::Cancelled) => Err(BooleanError::Cancelled),
-        Err(_) => Ok(true),
     }
+    Ok(false)
+}
+
+/// The distance from `point` to the nearest triangle of `tree`'s surface.
+fn distance_to_surface(tree: &DMeshAABBTree3, point: [f64; 3]) -> f64 {
+    let tid = tree.find_nearest_triangle(point, f64::MAX);
+    if tid < 0 {
+        return f64::MAX;
+    }
+    tri_distance_sqr(&tree.mesh.get_tri_vertices(tid as usize), point).sqrt()
 }
 
 /// Every triangle with its own three vertices. A `DMesh3` refuses triangles
@@ -328,8 +427,8 @@ pub fn surface_deviation(
             scale,
         };
     }
-    let (points_a, mut weights) = surface_samples(a, samples_per_surface);
-    let (points_b, weights_b) = surface_samples(b, samples_per_surface);
+    let (points_a, mut weights) = surface_samples(a, samples_per_surface, 1);
+    let (points_b, weights_b) = surface_samples(b, samples_per_surface, 1);
     let mut distances = point_distances(b, &points_a);
     distances.extend(point_distances(a, &points_b));
     weights.extend(weights_b);
@@ -362,8 +461,9 @@ pub fn surface_deviation(
     }
 }
 
-/// The lattice samples of `mesh`'s faces and the area each stands for.
-fn surface_samples(mesh: &Mesh, budget: usize) -> (Vec<Vector3>, Vec<f64>) {
+/// The lattice samples of `mesh`'s faces and the area each stands for: `budget` samples spread
+/// evenly over the area, and at least `min_steps` lattice steps along each face's longest edge.
+fn surface_samples(mesh: &Mesh, budget: usize, min_steps: usize) -> (Vec<Vector3>, Vec<f64>) {
     let corners = |face: &crate::Face| {
         [face.v0, face.v1, face.v2].map(|i| {
             let v = mesh.vertices[i as usize];
@@ -391,7 +491,8 @@ fn surface_samples(mesh: &Mesh, budget: usize) -> (Vec<Vector3>, Vec<f64>) {
             ((longest / spacing).ceil() as usize).clamp(1, 1024)
         } else {
             1
-        };
+        }
+        .max(min_steps);
         let weight = triangle_area(&tri) / ((steps + 1) * (steps + 2) / 2) as f64;
         for i in 0..=steps {
             for j in 0..=(steps - i) {
