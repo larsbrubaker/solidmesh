@@ -21,8 +21,12 @@
 # One test per logical CPU.
 test-threads = "num-cpus"
 # Report a test as slow after 60 s and stop it after 3 such periods, so a hung test fails within
-# 3 minutes instead of stalling the run. Apart from the bevel cross-checks below, the slowest
-# correct test takes under 25 s on a machine loaded by other builds.
+# 3 minutes instead of stalling the run. In a whole-workspace run on a 20-thread desktop the
+# slowest correct tests apart from the bevel cross-checks below take 45-130 s: polygon-mesh's
+# `analysis_remesh` hardening, sweep and far-plate tests, and its `mesh_features` measuring
+# matrices (the 2048-sided elliptic prisms and 64-segment rounded boxes, one per test so they
+# share the cores; about 25 s each when that binary runs alone). A CI runner is several times
+# slower, so these can pass the 60 s mark there without being hung.
 slow-timeout = { period = "60s", terminate-after = 3 }
 # Run every test even after a failure, so one run reports all of them.
 fail-fast = false

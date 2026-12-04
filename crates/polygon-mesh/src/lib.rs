@@ -86,6 +86,11 @@
 //! their result from the operands' colors and keep each operand face's picture and UVs
 //! (`csg::manifold_uv_channel`).
 //!
+//! [`mesh_features`] finds what a person measures on a mesh: its sharp edges and the chains they
+//! form, the flat face round a triangle with its outline, circles fitted to hole rims, and the
+//! cylinder of a hole, boss, fillet or round end, through [`MeshFeatures`]. Each judges only by
+//! the `f32` rounding of the vertices, and refuses what the mesh does not show beyond doubt.
+//!
 //! `mesh_distance` measures the true gap between two meshes' surfaces and whether they
 //! overlap.
 //!
@@ -110,6 +115,7 @@ mod mesh_edge_graph;
 mod mesh_edge_graph_steps;
 mod mesh_editing;
 mod mesh_extensions;
+pub mod mesh_features;
 mod mesh_measure;
 pub mod processors;
 pub mod ray_tracer;
@@ -138,4 +144,5 @@ pub use mesh_edge_graph::{MeshEdge, MeshEdgeGraph, VertexFaceList};
 pub use mesh_edge_graph_steps::MeshEdgeGraphSteps;
 pub use mesh_editing::{ProgressCallback, UnionFind};
 pub use mesh_extensions::PositionNormal;
+pub use mesh_features::{FeatureError, MeshFeatures};
 pub use transformed_aabb_cache::{transformed_bounds, TransformedAabbCache, TransformedBoundsFold};
