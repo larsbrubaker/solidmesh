@@ -1,8 +1,8 @@
 {
   "source": "solidcore fixtures/solidcraft",
   "license": "Apache-2.0",
-  "commit": "c8f07fd3ae6a5b6d838d26b6f72ea9a438633d92",
-  "commit_date": "2026-11-28T03:57:54Z",
+  "commit": "29544d14c09ff29398860eaa39672cb53f2d2106",
+  "commit_date": "2026-12-07T08:27:58Z",
   "files": {
     "1080-blends-that-fit-beside-a-pocket.json": "d7f755fd6175bf427a12f9fe1d654c1e29e9771f8936c1a422ef78260fac3950",
     "12435-chamfer-round-a-rim-with-a-rounded-notch.json": "765ab68da32b82855f41a4065e4224a6b19ab37e0b151b732b119ebdce1ada15",
@@ -15,8 +15,10 @@
     "215-round-ends-in-a-face-at-an-angle.json": "1b86c0aab3e8445bf8f9e535202f9e9a1c669bf542679be42048195693a6a35e",
     "2498-round-rectangle-with-tiny-end-edges.json": "e060171d63c796d9e4f3f27694d3f15ed8a54e5aff3d3f50ad7c0ee1f15add68",
     "2707-small-round-on-large-plate.json": "0eaeb7ea31aaff58c70e16d9141d55c9670ec51a81af124c627d2e02a5558c4c",
+    "2852-outside-round-concentric-with-inside-round.json": "a485306cede1173c6e30d38a750ed3d2c9fdb2ca664d18bafd5d1b7cebc12c9f",
     "293-cube-corner-rounds-as-wide-as-faces.json": "49c0374c375108922f2b6ec53fd6f292e8e266ab361c4e165d912238444ba3b5",
     "293-fin-round-past-its-thickness.json": "9fb34e38e2ae930ffb36f71e1046108a978d5cf984e7ac3cd941ffd37f6ced8f",
+    "3062-fillet-ring-around-sunk-boss.json": "ab909ab39a9308c40a0972074ed641c37c623bcdef319a1fb9aeea14c44219d9",
     "324-round-beside-through-hole.json": "df8cba20987a520ad8082b97f4da23aa74dc26c33fe83599bfa5f0c8c915ef68",
     "3369-fillet-edge-on-tangent-seam.json": "0c45ebb5d22c94b7f4a336c91b76372734779d03358dc1fb6bd50aad5545f21c",
     "3454-keyhole-on-filleted-rounded-plate.json": "f4788cd1d03f1968be667c897d187df85d7e648e7b89e3f4a4058d87320b7bf8",
