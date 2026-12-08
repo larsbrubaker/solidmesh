@@ -40,7 +40,6 @@
 //! exactly as it did without one.
 
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use solidmesh_math::texture::TexturePixels;
@@ -223,7 +222,7 @@ impl ReducerFaceData {
     /// The seams as refiner constraints: each seam edge on the seam target, each vertex on two
     /// seam edges held to it, every other seam vertex pinned.
     pub(crate) fn seam_constraints(&mut self, mesh: &DMesh3) -> MeshConstraints {
-        let target: Rc<dyn ProjectionTarget> = Rc::new(SeamTarget);
+        let target: Arc<dyn ProjectionTarget> = Arc::new(SeamTarget);
         let mut constraints = MeshConstraints::default();
         let mut seam_count = vec![0u32; mesh.max_vertex_id() as usize];
         self.vertex_kind = vec![FREE; mesh.max_vertex_id() as usize];

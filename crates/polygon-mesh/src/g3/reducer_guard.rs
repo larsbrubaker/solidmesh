@@ -592,16 +592,26 @@ impl<'t> Reducer<'_, 't> {
 
     /// Turns the guard on once the triangle count is down to [`LATE_START`] times the target.
     pub(super) fn maybe_start_guard(&mut self) {
-        let Some(guard) = &mut self.guard else {
-            return;
-        };
-        if guard.enabled || guard.rounds > MAX_ROUNDS || guard.started {
+        if !self.guard_due() {
             return;
         }
-        if (self.base.mesh.triangle_count() as f64) <= LATE_START * self.target_count as f64 {
+        if let Some(guard) = &mut self.guard {
             guard.started = true;
             guard.rehome(&*self.base.mesh);
         }
+    }
+
+    /// Whether the next turn of the collapse loop starts the guard, which first measures the
+    /// whole original against the current mesh (`Guard::rehome`): the one long step inside the
+    /// loop, so the yielding reduce stops just before it.
+    pub(super) fn guard_due(&self) -> bool {
+        let Some(guard) = &self.guard else {
+            return false;
+        };
+        if guard.enabled || guard.rounds > MAX_ROUNDS || guard.started {
+            return false;
+        }
+        (self.base.mesh.triangle_count() as f64) <= LATE_START * self.target_count as f64
     }
 
     /// The positions edge `eid` may collapse to, cheapest by its quadric first (ties in this

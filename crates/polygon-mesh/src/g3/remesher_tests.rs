@@ -3,7 +3,7 @@
 //! boundary stays put, a flat patch stays flat and reaches the target edge lengths, and the
 //! flip/collapse checks and constraint rules give the expected answers.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::dmesh3::DMesh3;
 use super::mesh_constraints::{
@@ -184,8 +184,8 @@ impl ProjectionTarget for ZPlane {
 
 #[test]
 fn rust_only_projection_targets_compare_by_reference() {
-    let a: TargetRef = Some(Rc::new(ZPlane));
-    let b: TargetRef = Some(Rc::new(ZPlane));
+    let a: TargetRef = Some(Arc::new(ZPlane));
+    let b: TargetRef = Some(Arc::new(ZPlane));
     assert!(same_target(&None, &None));
     assert!(same_target(&a, &a.clone()));
     assert!(!same_target(&a, &b));
@@ -200,7 +200,7 @@ fn rust_only_remesh_projects_interior_onto_target() {
     {
         let mut r = RemesherPro::new(&mut m);
         r.fix_all_boundary_edges();
-        r.remesher.set_projection_target(Some(Rc::new(ZPlane)));
+        r.remesher.set_projection_target(Some(Arc::new(ZPlane)));
         assert_eq!(
             r.remesher.projection_mode,
             TargetProjectionMode::AfterRefinement

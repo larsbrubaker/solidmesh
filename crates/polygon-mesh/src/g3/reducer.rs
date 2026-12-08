@@ -15,13 +15,15 @@
 //! positions it falls back to as well, so the result's vertices lie on the original - except,
 //! on a part with face textures or colours, a vertex the seam rules place along a seam.
 //! MatterCAD's Reduce operation (`DecimateObject3D`) runs it through
-//! [`crate::Mesh::reduced_to_triangle_count`].
+//! [`crate::Mesh::reduced_to_triangle_count`], which the child module `reducer_mesh.rs` holds
+//! with the whole-mesh setup both entries share.
 //!
 //! The arithmetic order is fixed, and the initial queue is filled from an introsort of the edge
 //! errors (`solidmesh_math::fixed_tie_sort`), whose order for tied errors is fixed too: the order ties
 //! are queued in decides which edges collapse, so Reduce gives the same mesh on every run. The
-//! per-vertex and per-edge setup loops write disjoint slots and run sequentially. There is no
-//! cancel check: nothing that runs the reducer interrupts it.
+//! per-vertex and per-edge setup loops write disjoint slots and run sequentially. The child module
+//! `reducer_async.rs` runs the same phases with yields, progress and a cancel check between them
+//! ([`crate::Mesh::reduced_to_triangle_count_async`]); the synchronous reduce never stops.
 //!
 //! A mesh with face textures or face colours carries them through every collapse
 //! (`reducer_face_data.rs`): the seams between its regions become constraints, and the child
@@ -46,6 +48,13 @@ use seams::parameter_along;
 mod guard;
 #[path = "reducer_seams.rs"]
 mod seams;
+#[path = "reducer_async.rs"]
+mod yielding;
+#[cfg(test)]
+pub(crate) use yielding::REDUCE_VERTICES_PER_YIELD;
+pub use yielding::{REDUCE_COLLAPSES_PER_YIELD, REDUCE_PROGRESS_MESSAGE};
+#[path = "reducer_mesh.rs"]
+mod whole_mesh;
 use super::vector3d::{add, cross, distance_squared, scale, sub, EPSILON};
 use guard::Guard;
 pub(crate) use guard::ReduceOptions;
@@ -262,20 +271,7 @@ impl<'a, 't> Reducer<'a, 't> {
         self.initialize_queue();
 
         loop {
-            while self.edge_queue.count() > 0 && !self.target_reached() {
-                self.maybe_start_guard();
-                let eid = self.edge_queue.dequeue();
-                if !self.base.mesh.is_edge(eid) {
-                    continue;
-                }
-
-                let collapse_pt = self.edge_quadrics[eid as usize].collapse_pt;
-                let (result, v_kept) = self.collapse_edge(eid, collapse_pt);
-                if result == ProcessResult::OkCollapsed {
-                    self.vert_quadrics[v_kept as usize] = self.edge_quadrics[eid as usize].q;
-                    self.update_neighbours(v_kept);
-                }
-            }
+            while !self.collapse_steps(usize::MAX) {}
             // The guard refused the rest: grow its bound and try the edges that now fit.
             if self.target_reached() || !self.requeue_waiting() {
                 break;
@@ -283,6 +279,35 @@ impl<'a, 't> Reducer<'a, 't> {
         }
 
         self.reproject();
+    }
+
+    /// Up to `max_steps` turns of the collapse loop (each dequeues one edge and collapses it if
+    /// it still can); true once the queue is empty or the target is reached. The sync and the
+    /// yielding driver (`reducer_async.rs`) both run the loop through this, so where one stops
+    /// to yield changes nothing about which edges collapse. A stretch also ends just before the
+    /// turn that starts the guard, so that long step begins a stretch of its own.
+    fn collapse_steps(&mut self, max_steps: usize) -> bool {
+        for step in 0..max_steps {
+            if self.edge_queue.count() == 0 || self.target_reached() {
+                return true;
+            }
+            if step > 0 && self.guard_due() {
+                return false;
+            }
+            self.maybe_start_guard();
+            let eid = self.edge_queue.dequeue();
+            if !self.base.mesh.is_edge(eid) {
+                continue;
+            }
+
+            let collapse_pt = self.edge_quadrics[eid as usize].collapse_pt;
+            let (result, v_kept) = self.collapse_edge(eid, collapse_pt);
+            if result == ProcessResult::OkCollapsed {
+                self.vert_quadrics[v_kept as usize] = self.edge_quadrics[eid as usize].q;
+                self.update_neighbours(v_kept);
+            }
+        }
+        false
     }
 
     /// Whether the count the reduce works toward has reached its target.
@@ -296,10 +321,15 @@ impl<'a, 't> Reducer<'a, 't> {
 
     /// Reduces until at most `n_count` triangles remain (at least one).
     pub(crate) fn reduce_to_triangle_count(&mut self, n_count: i32) {
+        self.set_triangle_target(n_count);
+        self.do_reduce();
+    }
+
+    /// Makes at most `n_count` triangles (at least one) the target.
+    fn set_triangle_target(&mut self, n_count: i32) {
         self.reduce_mode = TargetModes::TriangleCount;
         self.target_count = n_count.max(1);
         self.min_edge_length = f64::MAX;
-        self.do_reduce();
     }
 
     #[allow(dead_code)] // mesh API only the tests call so far
@@ -535,9 +565,14 @@ impl<'a, 't> Reducer<'a, 't> {
 
     /// Projects every vertex back onto the target when projection runs after the pass.
     fn reproject(&mut self) {
-        if self.target.is_some() && self.projection_mode == TargetProjectionMode::AfterRefinement {
+        if self.reprojects() {
             self.full_projection_pass();
         }
+    }
+
+    /// Whether every vertex is projected onto the target once the collapses are done.
+    fn reprojects(&self) -> bool {
+        self.target.is_some() && self.projection_mode == TargetProjectionMode::AfterRefinement
     }
 
     /// Which vertices are on the boundary (none if the mesh is known closed).
@@ -733,11 +768,16 @@ impl<'a, 't> Reducer<'a, 't> {
 
     /// Project every unconstrained vertex onto the target.
     fn full_projection_pass(&mut self) {
+        let vertices: Vec<i32> = self.base.mesh.vertex_indices().collect();
+        self.project_vertices(&vertices);
+    }
+
+    /// Projects each unconstrained vertex of `vertices` onto the target, in order.
+    fn project_vertices(&mut self, vertices: &[i32]) {
         let Some(target) = self.target else {
             return;
         };
-        let vertices: Vec<i32> = self.base.mesh.vertex_indices().collect();
-        for vid in vertices {
+        for &vid in vertices {
             if self.base.vertex_is_constrained(vid) {
                 continue;
             }
@@ -746,84 +786,4 @@ impl<'a, 't> Reducer<'a, 't> {
             self.base.mesh.set_vertex(vid, projected);
         }
     }
-}
-
-impl crate::Mesh {
-    /// The geometry of the Reduce operation (`DecimateObject3D`): the mesh as a `DMesh3`, a
-    /// `Reducer` reducing to `target_count` triangles, then back to a `Mesh`.
-    ///
-    /// A mesh without face textures or colours runs with the distance guard. "Maintain
-    /// Surface" (`maintain_surface`) keeps every vertex of such a result on the original
-    /// surface: the quadric's point is projected onto a copy of the original as it is scored,
-    /// and when the guard refuses it the reduce falls back, in order of quadric error, to the
-    /// edge's ends and midpoint projected onto the original - the guard still bounding the
-    /// distance both ways.
-    ///
-    /// A mesh with face textures or colours runs by the seam rules alone, without the guard,
-    /// and "Maintain Surface" projects every collapse point onto the original as it is placed,
-    /// except a vertex the seam rules place along a seam, which stays on the seam. Face
-    /// textures and face colours come through: no reduced face straddles a seam between
-    /// pictures, UV islands or colours, and each takes its region's picture and colour, with
-    /// UVs that follow the collapses. The caller applies Reduce's floor of 4.
-    pub fn reduced_to_triangle_count(&self, target_count: i32, maintain_surface: bool) -> Self {
-        self.reduced_with(
-            target_count,
-            ReduceOptions {
-                on_surface: maintain_surface,
-                ..ReduceOptions::default()
-            },
-        )
-    }
-
-    /// [`crate::Mesh::reduced_to_triangle_count`] with its options spelled out, for tests that
-    /// compare the reduce with and without the guard.
-    pub(crate) fn reduced_with(&self, target_count: i32, options: ReduceOptions) -> Self {
-        let (mut mesh, face_data) = self.to_dmesh3_with_face_data();
-        // A textured or coloured mesh keeps the seam rules' order of collapses: the guard's
-        // refusals reorder them, which smears pictures across the seams the rules protect. It
-        // keeps Maintain Surface as it was too: every collapse projected onto the original.
-        let bare = face_data.is_none();
-        let guarded = options.guard && bare;
-        let original = (guarded || options.on_surface).then(|| mesh.clone());
-        let tree = original.as_ref().map(super::DMeshAABBTree3::new);
-        let target = tree
-            .as_ref()
-            .map(super::mesh_projection_target::MeshProjectionTarget::new);
-        let size = original.as_ref().map_or(0.0, largest_side);
-        let mut reducer = Reducer::new(&mut mesh);
-        if let (true, Some(target)) = (options.on_surface, &target) {
-            // Maintain Surface: every position a collapse may take lies on the original - the
-            // quadric's point is projected as it is scored, and a guarded reduce projects the
-            // positions it falls back to as well.
-            reducer.set_projection_target(target);
-            reducer.projection_mode = TargetProjectionMode::Inline;
-            reducer.on_surface = guarded;
-        }
-        if let Some(data) = face_data {
-            reducer.attach_face_data(data);
-        }
-        if let (true, Some(tree)) = (guarded, &tree) {
-            reducer.attach_guard(tree, size);
-        }
-        reducer.reduce_to_triangle_count(target_count);
-        let mut out = reducer.mesh().to_mesh();
-        if let Some(data) = reducer.face_data() {
-            data.write_faces(reducer.mesh(), &mut out);
-        }
-        out
-    }
-}
-
-/// The largest side of `mesh`'s axis-aligned bounding box.
-fn largest_side(mesh: &DMesh3) -> f64 {
-    let mut lo = [f64::INFINITY; 3];
-    let mut hi = [f64::NEG_INFINITY; 3];
-    for v in mesh.vertex_indices() {
-        let p = mesh.vertex(v);
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max)
 }

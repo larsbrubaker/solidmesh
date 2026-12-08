@@ -19,7 +19,7 @@ use solidmesh_mesh::{FaceTextureData, Mesh};
 /// [`ISLANDS`]), every vertex shared. With `picture` each longitude sector is its own UV island
 /// (a column of the atlas), so the sector borders and the poles are seams; with `colors` the two
 /// halves of the sphere wear two colours.
-fn atlas_sphere(
+pub(crate) fn atlas_sphere(
     rings: i32,
     segments: i32,
     picture: Option<&Arc<TestPicture>>,

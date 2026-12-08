@@ -274,3 +274,86 @@ fn a_zero_area_triangle_measures_to_its_edges_instead_of_nan() {
     assert_eq!(tri_distance_sqr(&single_point, point), 2.0);
     assert_eq!(distance_sqr_closest(&single_point, point), (2.0, [0.0; 3]));
 }
+
+/// A reduce with every vertex projected onto the original once the collapses are done: the
+/// projection pass Maintain Surface does not use, the only path where the yielding reduce stops
+/// inside that pass.
+fn reduce_projecting_after(
+    stepped: Option<(
+        &solidmesh_math::progress::ProgressReporter,
+        &crate::CancelToken,
+    )>,
+) -> (DMesh3, Result<(), crate::Cancelled>) {
+    let mut sphere = uv_sphere(10.0, 80, 160);
+    let original = sphere.clone();
+    let tree = DMeshAABBTree3::new(&original);
+    let target = MeshProjectionTarget::new(&tree);
+    let mut reducer = Reducer::new(&mut sphere);
+    reducer.set_projection_target(&target);
+    let answer = match stepped {
+        None => {
+            reducer.reduce_to_triangle_count(8000);
+            Ok(())
+        }
+        Some((reporter, cancel)) => {
+            let ui_yield = || std::future::ready(());
+            let future =
+                reducer.reduce_to_triangle_count_async(8000, reporter, Some(&ui_yield), cancel);
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            let mut future = std::pin::pin!(future);
+            loop {
+                if let std::task::Poll::Ready(answer) =
+                    std::future::Future::poll(future.as_mut(), &mut context)
+                {
+                    break answer;
+                }
+            }
+        }
+    };
+    (sphere, answer)
+}
+
+fn dmesh_bits(mesh: &DMesh3) -> (Vec<u64>, Vec<[i32; 3]>) {
+    let vertices = mesh
+        .vertex_indices()
+        .flat_map(|v| mesh.vertex(v).map(f64::to_bits))
+        .collect();
+    let triangles = mesh
+        .triangle_indices()
+        .map(|t| mesh.get_triangle(t))
+        .collect();
+    (vertices, triangles)
+}
+
+#[test]
+fn the_yielding_reduce_projects_after_its_collapses_exactly_as_the_synchronous_one() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let (expected, _) = reduce_projecting_after(None);
+    let reports = Arc::new(AtomicUsize::new(0));
+    let seen = reports.clone();
+    let reporter = solidmesh_math::progress::ProgressReporter::from_fn(move |_, _| {
+        seen.fetch_add(1, Ordering::SeqCst);
+    });
+    let (reduced, answer) = reduce_projecting_after(Some((&reporter, &crate::CancelToken::new())));
+    assert_eq!(answer, Ok(()));
+    assert_eq!(dmesh_bits(&reduced), dmesh_bits(&expected));
+
+    // The last stops are the projection pass's, one per chunk of vertices: cancelling at the
+    // last of them stops the run inside the pass, which then leaves vertices unprojected.
+    let chunks = expected
+        .vertex_count()
+        .div_ceil(super::reducer::REDUCE_VERTICES_PER_YIELD);
+    assert!(chunks >= 2, "the pass must take several stops");
+    let total = reports.load(Ordering::SeqCst);
+    let cancel = crate::CancelToken::new();
+    let (token, count) = (cancel.clone(), Arc::new(AtomicUsize::new(0)));
+    let reporter = solidmesh_math::progress::ProgressReporter::from_fn(move |_, _| {
+        if count.fetch_add(1, Ordering::SeqCst) + 1 == total {
+            token.cancel();
+        }
+    });
+    let (partial, answer) = reduce_projecting_after(Some((&reporter, &cancel)));
+    assert_eq!(answer, Err(crate::Cancelled));
+    assert_ne!(dmesh_bits(&partial), dmesh_bits(&expected));
+}

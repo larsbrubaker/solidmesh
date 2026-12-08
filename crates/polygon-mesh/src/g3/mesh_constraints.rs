@@ -7,25 +7,29 @@
 //! cannot leak an order into a result.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::dmesh3::DMesh3;
 
-/// Something a point can be projected onto.
-pub(crate) trait ProjectionTarget {
+/// Something a point can be projected onto. `Send + Sync`, and shared through an `Arc`, so a
+/// reducer or remesher holding targets can live in a future a worker pool moves between threads
+/// (`reducer_async.rs`).
+pub(crate) trait ProjectionTarget: Send + Sync {
     /// The projection of `point` onto the target; `identifier` names the caller's element.
     fn project(&self, point: [f64; 3], identifier: i32) -> [f64; 3];
 }
 
 /// A shared projection target. Targets are compared by identity ([`same_target`]): two
 /// constraints agree only when they project onto the very same object.
-pub(crate) type TargetRef = Option<Rc<dyn ProjectionTarget>>;
+pub(crate) type TargetRef = Option<Arc<dyn ProjectionTarget>>;
 
 /// Whether two targets are the same: both absent, or the same object.
 pub(crate) fn same_target(a: &TargetRef, b: &TargetRef) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(a), Some(b)) => std::ptr::eq(Rc::as_ptr(a) as *const u8, Rc::as_ptr(b) as *const u8),
+        (Some(a), Some(b)) => {
+            std::ptr::eq(Arc::as_ptr(a) as *const u8, Arc::as_ptr(b) as *const u8)
+        }
         _ => false,
     }
 }

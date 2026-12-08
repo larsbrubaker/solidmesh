@@ -139,6 +139,7 @@ pub use face_data::{
 pub use face_split::{clip_edge_at_plane, SplitData};
 pub use g3::advanced_repair::{AdvancedRepairOptions, RemoveModes};
 pub use g3::mesh_auto_repair::MeshAutoRepairError;
+pub use g3::reducer::{REDUCE_COLLAPSES_PER_YIELD, REDUCE_PROGRESS_MESSAGE};
 pub use mesh::Mesh;
 pub use mesh_edge_graph::{MeshEdge, MeshEdgeGraph, VertexFaceList};
 pub use mesh_edge_graph_steps::MeshEdgeGraphSteps;

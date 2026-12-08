@@ -28,7 +28,7 @@ mod implicit_boolean;
 mod manifold_cancellable_boolean;
 #[doc(hidden)]
 pub mod manifold_import;
-mod manifold_kernel;
+pub(crate) mod manifold_kernel;
 #[doc(hidden)]
 pub mod manifold_kernel_call_counts;
 mod manifold_operand_batch;
