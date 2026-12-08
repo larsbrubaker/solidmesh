@@ -80,7 +80,8 @@ pub use clean_polygon::{clean_polygon, clean_polygons, DEFAULT_CLEAN_DISTANCE};
 /// `Square` ([`clipper_statics::clipper6_join_type`]).
 pub use clipper2_rust::JoinType;
 /// The integer polygon types every helper speaks, from clipper2-rust, so a caller names them
-/// through here.
+/// through here. They are clipper2-rust 2.x's own types: a caller that also uses clipper2-rust
+/// directly needs the same major version for the two to be one type.
 pub use clipper2_rust::{FillRule, Path64, Paths64, Point64, PolyTree64, Rect64};
 pub use clipper_error::ClipperError;
 pub use clipper_statics::{
