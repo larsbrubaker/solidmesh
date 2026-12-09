@@ -57,6 +57,8 @@ mod reduce_async_tests;
 mod reduce_face_data_tests;
 #[path = "polygon_mesh/reduce_seam_tests.rs"]
 mod reduce_seam_tests;
+#[path = "polygon_mesh/reduce_setup_stops_tests.rs"]
+mod reduce_setup_stops_tests;
 #[path = "polygon_mesh/reduce_test_support.rs"]
 mod reduce_test_support;
 #[path = "polygon_mesh/repair_texture_caps_tests.rs"]

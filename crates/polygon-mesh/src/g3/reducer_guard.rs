@@ -7,7 +7,8 @@
 //! - **When.** While the mesh is dense its collapses move the surface far less than the last
 //!   ones will, so the guard starts once the triangle count is down to [`LATE_START`] times the
 //!   target; every original point is then placed on its nearest current triangle and the bound
-//!   starts at the farthest of them.
+//!   starts at the farthest of them. That first placing (`Guard::rehome`) runs as a begin, pieces
+//!   of points in index order and a finish, which the yielding reduce stops between.
 //! - **Original points.** Every vertex of the original mesh is held by exactly one current
 //!   triangle (intrusive lists: `head` per triangle id, `next` per point, `u32`), with the
 //!   centroid and long-edge midpoints of any original triangle much longer than the typical
@@ -127,9 +128,7 @@ impl<'t> Guard<'t> {
                 distance(mesh.vertex(a), mesh.vertex(b))
             })
             .collect();
-        lengths.sort_by(f64::total_cmp);
-        let median = lengths.get(lengths.len() / 2).copied().unwrap_or(0.0);
-        let long = LONG_EDGE * median;
+        let long = LONG_EDGE * median_length(&mut lengths);
         for vid in mesh.vertex_indices() {
             if let Some(t) = mesh.vtx_triangles_iter(vid).min() {
                 points.push(mesh.vertex(vid));
@@ -182,8 +181,19 @@ impl<'t> Guard<'t> {
 
     /// Places every point on its nearest triangle of `current` (the mesh as the unguarded first
     /// stretch of the reduce left it), raises the bound to the farthest of them and turns the
-    /// guard on.
+    /// guard on: [`Guard::begin_rehome`], every piece of [`Guard::rehome_points`], then
+    /// [`Guard::finish_rehome`], back to back.
     pub(crate) fn rehome(&mut self, current: &DMesh3) {
+        let mut work = self.begin_rehome(current);
+        while !self.rehome_points(current, &mut work, usize::MAX) {}
+        self.finish_rehome(work);
+    }
+
+    /// The first part of [`Guard::rehome`]: marks the guard started, builds `current`'s spatial
+    /// tree and the search radius the points start with. The yielding reduce stops between this
+    /// and the pieces of [`Guard::rehome_points`].
+    pub(crate) fn begin_rehome<'m>(&mut self, current: &'m DMesh3) -> Rehome<'m> {
+        self.started = true;
         let tree = DMeshAABBTree3::new(current);
         self.head = vec![NONE; current.max_triangle_id() as usize];
         // Nearly every point lies within an edge or two of the current surface: a search bounded
@@ -195,28 +205,53 @@ impl<'t> Guard<'t> {
                 distance(current.vertex(a), current.vertex(b))
             })
             .collect();
-        lengths.sort_by(f64::total_cmp);
-        let near = 2.0 * lengths.get(lengths.len() / 2).copied().unwrap_or(0.0);
-        let mut farthest = 0.0f64;
-        for o in 0..self.points.len() {
+        let near = 2.0 * median_length(&mut lengths);
+        Rehome {
+            tree,
+            near,
+            farthest: 0.0,
+            placed: 0,
+        }
+    }
+
+    /// Places up to `max_points` more points (in index order) on their nearest triangles of
+    /// `current`, the mesh `work` was begun on; true once every point is placed.
+    pub(crate) fn rehome_points(
+        &mut self,
+        current: &DMesh3,
+        work: &mut Rehome<'_>,
+        max_points: usize,
+    ) -> bool {
+        let end = work
+            .placed
+            .saturating_add(max_points)
+            .min(self.points.len());
+        for o in work.placed..end {
             let q = self.points[o];
-            let mut t = tree.find_nearest_triangle(q, near);
+            let mut t = work.tree.find_nearest_triangle(q, work.near);
             if t < 0 {
-                t = tree.find_nearest_triangle(q, f64::MAX);
+                t = work.tree.find_nearest_triangle(q, f64::MAX);
             }
             if t < 0 {
                 continue;
             }
             let c = current.get_tri_vertices(t as usize);
             let d = tri_distance_sqr(&c, q).sqrt();
-            farthest = farthest.max(d);
+            work.farthest = work.farthest.max(d);
             self.last[o] = d;
             self.weight[o] = barycentric(&c, q);
             self.holder[o] = t;
             self.next[o] = self.head[t as usize];
             self.head[t as usize] = o as u32;
         }
-        self.start_at(farthest);
+        work.placed = end;
+        end == self.points.len()
+    }
+
+    /// The last part of [`Guard::rehome`]: the bound starts at the farthest point placed, and
+    /// the guard turns on.
+    pub(crate) fn finish_rehome(&mut self, work: Rehome<'_>) {
+        self.start_at(work.farthest);
         self.hint.iter_mut().for_each(|h| *h = NONE);
         self.enabled = true;
     }
@@ -596,7 +631,6 @@ impl<'t> Reducer<'_, 't> {
             return;
         }
         if let Some(guard) = &mut self.guard {
-            guard.started = true;
             guard.rehome(&*self.base.mesh);
         }
     }
@@ -716,6 +750,28 @@ impl<'t> Reducer<'_, 't> {
         }
         true
     }
+}
+
+/// The guard's first placing of its points part-way done ([`Guard::begin_rehome`]): the current
+/// mesh's spatial tree, the first search radius, the farthest point so far and how many points
+/// are placed.
+pub(crate) struct Rehome<'m> {
+    tree: DMeshAABBTree3<'m>,
+    near: f64,
+    farthest: f64,
+    placed: usize,
+}
+
+/// The median of `lengths` (the element at `len / 2` in `f64::total_cmp` order, 0 when empty),
+/// reordering them. A selection, not a sort: `total_cmp` is a total order under which two values
+/// are equal only when their bits are, so the element at that rank is the same bits however the
+/// rest are ordered.
+pub(crate) fn median_length(lengths: &mut [f64]) -> f64 {
+    if lengths.is_empty() {
+        return 0.0;
+    }
+    let k = lengths.len() / 2;
+    *lengths.select_nth_unstable_by(k, f64::total_cmp).1
 }
 
 /// The barycentric weights of the point of triangle `c` nearest `q`.

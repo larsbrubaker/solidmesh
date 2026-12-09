@@ -19,7 +19,7 @@ use solidmesh_math::Vector3Float;
 use solidmesh_mesh::{CancelToken, Cancelled, Mesh, REDUCE_COLLAPSES_PER_YIELD};
 
 /// Polls until ready, however often the future suspends.
-fn block_on<F: Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     let mut context = Context::from_waker(Waker::noop());
     let mut future = pin!(future);
     loop {
@@ -30,7 +30,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 }
 
 /// Polls one step at a time, counting the times the future handed its thread back.
-fn step_by_step<F: Future>(future: F) -> (F::Output, usize) {
+pub(crate) fn step_by_step<F: Future>(future: F) -> (F::Output, usize) {
     let mut context = Context::from_waker(Waker::noop());
     let mut future = pin!(future);
     let mut suspensions = 0;
@@ -43,7 +43,7 @@ fn step_by_step<F: Future>(future: F) -> (F::Output, usize) {
 }
 
 /// Suspends its task once, as the browser's hop back to the event loop does.
-struct SuspendOnce(bool);
+pub(crate) struct SuspendOnce(bool);
 
 impl Future for SuspendOnce {
     type Output = ();
@@ -59,12 +59,12 @@ impl Future for SuspendOnce {
 }
 
 /// The host's yield: one suspension per hop.
-fn suspend() -> SuspendOnce {
+pub(crate) fn suspend() -> SuspendOnce {
     SuspendOnce(false)
 }
 
 /// A reporter that records every ratio it hears.
-fn recording() -> (ProgressReporter, Arc<Mutex<Vec<f64>>>) {
+pub(crate) fn recording() -> (ProgressReporter, Arc<Mutex<Vec<f64>>>) {
     let ratios = Arc::new(Mutex::new(Vec::new()));
     let sink = ratios.clone();
     let reporter = ProgressReporter::from_fn(move |ratio, _message| {
@@ -75,7 +75,7 @@ fn recording() -> (ProgressReporter, Arc<Mutex<Vec<f64>>>) {
 
 /// A mesh as bits, compared whole.
 #[derive(Debug, PartialEq)]
-struct MeshBits {
+pub(crate) struct MeshBits {
     vertices: Vec<u32>,
     faces: Vec<[u32; 6]>,
     textures: Vec<(i32, usize, [u32; 6])>,
@@ -84,7 +84,7 @@ struct MeshBits {
 
 /// Everything a reduced mesh carries, as bits: vertex coordinates, faces with their normals,
 /// each face's picture (by identity) and UVs, and the face colours.
-fn bits(mesh: &Mesh) -> MeshBits {
+pub(crate) fn bits(mesh: &Mesh) -> MeshBits {
     let vertices = mesh
         .vertices
         .iter()
@@ -125,7 +125,7 @@ fn bits(mesh: &Mesh) -> MeshBits {
 }
 
 /// An open, wavy `n` by `n` grid of squares: a part with a boundary and no pictures.
-fn wavy_grid(n: i32) -> Mesh {
+pub(crate) fn wavy_grid(n: i32) -> Mesh {
     let mut mesh = Mesh::new();
     for j in 0..=n {
         for i in 0..=n {
@@ -225,7 +225,8 @@ fn the_yielding_reduce_stops_at_every_phase_and_every_stretch_of_collapses() {
     let reports = ratios.lock().expect("unpoisoned").len();
     // Each stop reports once, and the end once more. A guarded bare part stops before the work,
     // around the original's copy, after its spatial tree, after the setup, after precompute, the
-    // quadrics and the queue, once the collapses are done and before the read-back: 10 stops.
+    // quadrics and the queue (and between their pieces, `reduce_setup_stops_tests`), once the
+    // collapses are done and before the read-back: at least 10 stops.
     // A collapse turn removes at most two triangles, so the loop took at least removed / 2
     // turns, with a stop after every full stretch of them.
     let removed = count - reduced.faces.len();
@@ -311,9 +312,9 @@ fn a_cancelled_reduce_answers_cancelled_and_leaves_its_input_alone() {
         "a reduce cancelled before it starts reports nothing"
     );
 
-    // The ninth stop and later lie in the collapse loop (the setup and the queue take eight on a
-    // guarded bare part, `the_yielding_reduce_stops_at_every_phase...`); the run stops there,
-    // reporting nothing more.
+    // The tenth and fourteenth stops lie in the setup's pieces (the vertex quadrics of this
+    // 40,000-triangle part, `reduce_setup_stops_tests`); the run stops there, reporting nothing
+    // more.
     for k in [10, 14] {
         let (answer, reports) = cancelled_reduce(&part, false, Some(k));
         assert_eq!(answer.err(), Some(Cancelled), "cancelled at report {k}");

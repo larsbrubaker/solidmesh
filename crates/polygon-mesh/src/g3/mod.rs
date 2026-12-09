@@ -20,7 +20,9 @@
 //! measure the gap between two meshes for `mesh_distance`.
 //! `reducer` (the Reduce tool's `Mesh::reduced_to_triangle_count`, held by its child
 //! `reducer_mesh`, and the yielding `Mesh::reduced_to_triangle_count_async` in its child
-//! `reducer_async`) is Garland-Heckbert quadric simplification over the same `DMesh3`, with `quadric_error`, `index_priority_queue`, the
+//! `reducer_async`; its vertex quadrics and first edge queue built in pieces by its child
+//! `reducer_setup`) is
+//! Garland-Heckbert quadric simplification over the same `DMesh3`, with `quadric_error`, `index_priority_queue`, the
 //! face textures and colours it carries (`reducer_face_data`, placed and priced by its child
 //! `reducer_seams` with `attribute_quadric`) and, to keep the surface,
 //! `mesh_projection_target`.

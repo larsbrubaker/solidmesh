@@ -1,6 +1,7 @@
 //! Tests for the reducer's distance guard (`reducer_guard.rs`): on a sphere with a needle,
 //! whose small faces plain quadric error cuts down cheaply, the guarded reduce keeps the surface
-//! closer to the needle, stays closed and repeats to the bit, with and without Maintain Surface.
+//! closer to the needle, stays closed and repeats to the bit, with and without Maintain Surface;
+//! and its median edge length, found by selection, is the very value a full sort gives.
 
 use super::dmesh3::DMesh3;
 use super::reducer::ReduceOptions;
@@ -93,5 +94,56 @@ fn a_guarded_reduce_repeats_to_the_bit_and_stays_closed() {
                 .collect()
         };
         assert_eq!(bits(&first), bits(&second), "maintain {maintain}");
+    }
+}
+
+/// The median by selection (`median_length`) against the element at `len / 2` of a full
+/// `total_cmp` sort, compared as bits, over inputs built to trip a selection: duplicates, long
+/// equal runs, signed zeros, tiny and subnormal lengths, infinities and NaNs.
+#[test]
+fn the_median_by_selection_is_the_sorted_median_to_the_bit() {
+    use super::reducer::median_length;
+    let mut cases: Vec<Vec<f64>> = vec![
+        vec![],
+        vec![1.0],
+        vec![2.0, 1.0],
+        vec![0.0, -0.0, 0.0, -0.0, 0.0],
+        vec![f64::MIN_POSITIVE, 5e-324, 0.0, 1e-300, 5e-324, 1e-310],
+        vec![
+            f64::NAN,
+            1.0,
+            -f64::NAN,
+            f64::INFINITY,
+            2.0,
+            f64::NEG_INFINITY,
+        ],
+        vec![3.0; 1001],
+    ];
+    // Equal runs around the middle, and a pseudo-random spread with many repeats.
+    let mut runs = vec![1.0; 500];
+    runs.extend(vec![1.0 + f64::EPSILON; 500]);
+    runs.extend(vec![1.0 - f64::EPSILON / 2.0; 7]);
+    cases.push(runs);
+    let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+    for len in [10usize, 99, 1000, 4097] {
+        let mut v = Vec::with_capacity(len);
+        for _ in 0..len {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            v.push(f64::from((x % 37) as u32) * 1e-9);
+        }
+        cases.push(v);
+    }
+    for case in cases {
+        let mut sorted = case.clone();
+        sorted.sort_by(f64::total_cmp);
+        let expected = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
+        let mut selected = case.clone();
+        assert_eq!(
+            median_length(&mut selected).to_bits(),
+            expected.to_bits(),
+            "{case:?}"
+        );
     }
 }

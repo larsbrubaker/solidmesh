@@ -3,20 +3,26 @@
 //! when asked. A child module of `reducer.rs`.
 //!
 //! It runs the very phases the synchronous reduce runs, through the same functions
-//! (`reducer_mesh.rs`'s setup, then `precompute`, `initialize_vertex_quadrics`, `add_seam_planes`,
-//! `initialize_queue`, the collapse loop in stretches of `collapse_steps`, `requeue_waiting` and
-//! the projection pass in chunks of `project_vertices`), and stops only between them: no
+//! (`reducer_mesh.rs`'s setup, then `precompute`, the vertex quadrics in pieces of
+//! `fill_vertex_quadrics`, `add_seam_planes`, the queue in pieces of `fill_queue` (both in
+//! `reducer_setup.rs`), the guard's start in pieces of `Guard::rehome_points`, the collapse loop
+//! in stretches of `collapse_steps`, `requeue_waiting` and the projection pass in chunks of
+//! `project_vertices`), and stops only between them: no
 //! operation moves, so the result is the synchronous one bit for bit. At every stop
 //! ([`checkpoint`]) it reads the cancel token, reports a ratio that only rises, and offers the
 //! host a yield through the reporter's throttle (`csg::manifold_kernel::yield_to_ui`, the
 //! boolean's rule: a reporter nobody watches never yields). The stops are:
 //! - before the work, around the copy of the original and its spatial tree, and after the
 //!   reducer is set up;
-//! - after `precompute`, `initialize_vertex_quadrics` and `add_seam_planes`, and after
-//!   `initialize_queue`;
+//! - after `precompute`; between the pieces of the vertex quadrics (every
+//!   [`REDUCE_EDGES_PER_YIELD`] triangles, then vertices) and once they are done; after
+//!   `add_seam_planes`; between the pieces of the queue's fill (every [`REDUCE_EDGES_PER_YIELD`] edges scored, after the sort of their
+//!   errors, every [`REDUCE_EDGES_PER_YIELD`] edges queued) and once it is full;
 //! - every [`REDUCE_COLLAPSES_PER_YIELD`] turns of the collapse loop, just before the turn that
-//!   starts the distance guard (its first measure of the whole original), and before each
-//!   `requeue_waiting`;
+//!   starts the distance guard (its first measure of the whole original), after the guard's
+//!   spatial tree of the current mesh and every [`REDUCE_POINTS_PER_YIELD`] points it places
+//!   (`Guard::begin_rehome`, `rehome_points`, `finish_rehome`, which that turn's
+//!   `maybe_start_guard` then finds done), and before each `requeue_waiting`;
 //! - every [`REDUCE_VERTICES_PER_YIELD`] vertices of the after-collapse projection pass, a stop
 //!   only the reducer-level driver (`Reducer::reduce_to_triangle_count_async`, for tests) makes:
 //!   the `Mesh` entry's Maintain Surface projects each collapse as it is placed, so it never
@@ -34,7 +40,7 @@ use solidmesh_math::progress::ProgressReporter;
 use super::super::mesh_projection_target::MeshProjectionTarget;
 use super::super::DMeshAABBTree3;
 use super::whole_mesh::{configure, guarded};
-use super::{ReduceOptions, Reducer};
+use super::{ReduceOptions, Reducer, REDUCE_EDGES_PER_YIELD};
 use crate::csg::manifold_kernel::yield_to_ui;
 use crate::{CancelToken, Cancelled, Mesh};
 
@@ -44,6 +50,11 @@ use crate::{CancelToken, Cancelled, Mesh};
 /// stretch (about 2.5 µs a turn), so a stretch is 5 to 11 ms in wasm (2 to 4 times slower), under
 /// a 16 ms frame, while the stop itself (a token read and a report) stays a negligible share.
 pub const REDUCE_COLLAPSES_PER_YIELD: usize = 1024;
+
+/// Points the distance guard places on the current mesh, when it starts, between two stops of
+/// the yielding reduce. Placing a point is a nearest-triangle search in a spatial tree bounded
+/// near the surface, a fraction of a collapse turn.
+pub const REDUCE_POINTS_PER_YIELD: usize = 4096;
 
 /// Vertices of the projection pass between two stops. A projection is a nearest-triangle search
 /// in the original's spatial tree, a few microseconds each like a collapse turn.
@@ -131,13 +142,24 @@ impl Reducer<'_, '_> {
         let span = QUEUE_DONE - SETUP_DONE;
         self.precompute(false);
         checkpoint(stops, SETUP_DONE + span * 0.01).await?;
-        self.initialize_vertex_quadrics();
-        checkpoint(stops, SETUP_DONE + span * 0.33).await?;
+        // The quadrics build in pieces of REDUCE_EDGES_PER_YIELD triangles or vertices.
+        let to = SETUP_DONE + span * 0.33;
+        let from = SETUP_DONE + span * 0.01;
+        let mut quadrics = self.begin_vertex_quadrics();
+        while !self.fill_vertex_quadrics(&mut quadrics, REDUCE_EDGES_PER_YIELD) {
+            checkpoint(stops, from + (to - from) * quadrics.done()).await?;
+        }
+        checkpoint(stops, to).await?;
         if self.face_data.is_some() {
             self.add_seam_planes();
             checkpoint(stops, SETUP_DONE + span * 0.4).await?;
         }
-        self.initialize_queue();
+        // The queue fills in pieces of REDUCE_EDGES_PER_YIELD edges, a stop between each.
+        let from = SETUP_DONE + span * 0.4;
+        let mut fill = self.begin_queue();
+        while !self.fill_queue(&mut fill, REDUCE_EDGES_PER_YIELD) {
+            checkpoint(stops, from + (QUEUE_DONE - from) * fill.done()).await?;
+        }
         checkpoint(stops, QUEUE_DONE).await?;
 
         // Triangles removed over triangles to remove; a reduce the guard or the seams stop short
@@ -149,7 +171,14 @@ impl Reducer<'_, '_> {
             QUEUE_DONE + (COLLAPSES_DONE - QUEUE_DONE) * (removed / to_remove).min(1.0)
         };
         loop {
-            while !self.collapse_steps(REDUCE_COLLAPSES_PER_YIELD) {
+            loop {
+                if self.guard_starts_next() {
+                    let ratio = collapsed(self);
+                    self.start_guard_async(stops, ratio).await?;
+                }
+                if self.collapse_steps(REDUCE_COLLAPSES_PER_YIELD) {
+                    break;
+                }
                 checkpoint(stops, collapsed(self)).await?;
             }
             if self.target_reached() {
@@ -175,6 +204,38 @@ impl Reducer<'_, '_> {
                 self.project_vertices(chunk);
             }
         }
+        Ok(())
+    }
+}
+
+impl Reducer<'_, '_> {
+    /// Whether the next turn of the collapse loop would start the guard: it would turn at all
+    /// (an edge waits and the target is not reached, the checks `collapse_steps` makes first)
+    /// and the guard is due.
+    fn guard_starts_next(&self) -> bool {
+        self.edge_queue.count() > 0 && !self.target_reached() && self.guard_due()
+    }
+
+    /// Starts the guard as the next collapse turn would (`Guard::rehome`), stopping after its
+    /// spatial tree and between pieces of [`REDUCE_POINTS_PER_YIELD`] points; that turn then
+    /// finds the guard started and collapses as it would have.
+    async fn start_guard_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        &mut self,
+        stops: &mut Stops<'_, Y>,
+        ratio: f64,
+    ) -> Result<(), Cancelled> {
+        let mesh = &*self.base.mesh;
+        let Some(guard) = self.guard.as_mut() else {
+            return Ok(());
+        };
+        let mut work = guard.begin_rehome(mesh);
+        loop {
+            checkpoint(stops, ratio).await?;
+            if guard.rehome_points(mesh, &mut work, REDUCE_POINTS_PER_YIELD) {
+                break;
+            }
+        }
+        guard.finish_rehome(work);
         Ok(())
     }
 }

@@ -19,11 +19,13 @@
 //! with the whole-mesh setup both entries share.
 //!
 //! The arithmetic order is fixed, and the initial queue is filled from an introsort of the edge
-//! errors (`solidmesh_math::fixed_tie_sort`), whose order for tied errors is fixed too: the order ties
-//! are queued in decides which edges collapse, so Reduce gives the same mesh on every run. The
-//! per-vertex and per-edge setup loops write disjoint slots and run sequentially. The child module
-//! `reducer_async.rs` runs the same phases with yields, progress and a cancel check between them
-//! ([`crate::Mesh::reduced_to_triangle_count_async`]); the synchronous reduce never stops.
+//! errors (`solidmesh_math::fixed_tie_sort`), whose order for tied errors is fixed too: the order
+//! ties are queued in decides which edges collapse, so Reduce gives the same mesh on every run.
+//! The per-vertex and per-edge setup loops (the child module `reducer_setup.rs`) write disjoint
+//! slots and run sequentially, in pieces by index range that the synchronous reduce runs back to
+//! back. The child module `reducer_async.rs` runs the same phases and pieces with yields,
+//! progress and a cancel check between them ([`crate::Mesh::reduced_to_triangle_count_async`]);
+//! the synchronous reduce never stops.
 //!
 //! A mesh with face textures or face colours carries them through every collapse
 //! (`reducer_face_data.rs`): the seams between its regions become constraints, and the child
@@ -32,8 +34,6 @@
 //! gives the kept vertex its UV. A mesh with neither runs with no constraints at all, exactly as
 //! before. Some textured shapes cannot reduce everywhere: at a lat-long sphere's poles every
 //! spoke is a UV seam (each face has its own u at the pole), so the pole fans stay as they are.
-
-use std::cmp::Ordering;
 
 use super::dmesh3::{DMesh3, MeshResult, INVALID_ID};
 use super::dmesh3_queries::find_tri_other_vtx;
@@ -52,12 +52,17 @@ mod seams;
 mod yielding;
 #[cfg(test)]
 pub(crate) use yielding::REDUCE_VERTICES_PER_YIELD;
-pub use yielding::{REDUCE_COLLAPSES_PER_YIELD, REDUCE_PROGRESS_MESSAGE};
+pub use yielding::{REDUCE_COLLAPSES_PER_YIELD, REDUCE_POINTS_PER_YIELD, REDUCE_PROGRESS_MESSAGE};
+#[path = "reducer_setup.rs"]
+mod setup;
 #[path = "reducer_mesh.rs"]
 mod whole_mesh;
-use super::vector3d::{add, cross, distance_squared, scale, sub, EPSILON};
+use super::vector3d::{add, distance_squared, scale, sub};
+#[cfg(test)]
+pub(crate) use guard::median_length;
 use guard::Guard;
 pub(crate) use guard::ReduceOptions;
+pub use setup::REDUCE_EDGES_PER_YIELD;
 
 /// How a projection target is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,28 +138,6 @@ pub(crate) struct Reducer<'a, 't> {
     on_surface: bool,
 }
 
-/// The unit normal and the area of triangle `v1 v2 v3`.
-fn fast_normal_area(v1: [f64; 3], v2: [f64; 3], v3: [f64; 3]) -> ([f64; 3], f64) {
-    let edge1 = sub(v2, v1);
-    let edge2 = sub(v3, v1);
-    let v_cross = cross(edge1, edge2);
-    // Normalizes in place and returns the length (zero, with a zero
-    // vector, at or below the double epsilon).
-    let length =
-        (v_cross[0] * v_cross[0] + v_cross[1] * v_cross[1] + v_cross[2] * v_cross[2]).sqrt();
-    if length > EPSILON {
-        let inv_length = 1.0 / length;
-        let n = [
-            v_cross[0] * inv_length,
-            v_cross[1] * inv_length,
-            v_cross[2] * inv_length,
-        ];
-        (n, 0.5 * length)
-    } else {
-        ([0.0; 3], 0.0)
-    }
-}
-
 /// The smaller of two doubles, NaN if either is NaN (so a NaN error is never mistaken for
 /// the cheapest).
 fn min_or_nan(a: f64, b: f64) -> f64 {
@@ -164,26 +147,6 @@ fn min_or_nan(a: f64, b: f64) -> f64 {
         b
     } else {
         a
-    }
-}
-
-/// Sorts `items` by `keys`: NaN keys move to the front in order, then an introsort orders
-/// the rest, with its fixed placement of tied keys.
-fn sort_keys_and_items_nan_first(keys: &mut [f32], items: &mut [i32]) {
-    let mut pairs: Vec<(f32, i32)> = keys.iter().copied().zip(items.iter().copied()).collect();
-    let mut left = 0;
-    for i in 0..pairs.len() {
-        if pairs[i].0.is_nan() {
-            pairs.swap(left, i);
-            left += 1;
-        }
-    }
-    solidmesh_math::fixed_tie_sort::introspective_sort(&mut pairs[left..], &mut |a, b| {
-        a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal)
-    });
-    for (i, (k, v)) in pairs.into_iter().enumerate() {
-        keys[i] = k;
-        items[i] = v;
     }
 }
 
@@ -401,81 +364,6 @@ impl<'a, 't> Reducer<'a, 't> {
         }
 
         self.reproject();
-    }
-
-    /// Each vertex's quadric is the area-weighted sum of its
-    /// triangles' plane quadrics.
-    fn initialize_vertex_quadrics(&mut self) {
-        let mesh = &*self.base.mesh;
-        let nt = mesh.max_triangle_id() as usize;
-        let mut tri_quadrics = vec![QuadricError::ZERO; nt];
-        let mut tri_areas = vec![0.0f64; nt];
-        for tid in 0..nt {
-            if mesh.is_triangle(tid as i32) {
-                // The centroid, then the unit normal and area.
-                let [v0, v1, v2] = mesh.get_tri_vertices(tid);
-                let c = scale(add(add(v0, v1), v2), 1.0 / 3.0);
-                let (n, area) = fast_normal_area(v0, v1, v2);
-                tri_areas[tid] = area;
-                tri_quadrics[tid] = QuadricError::from_plane(n, c);
-            }
-        }
-
-        let nv = mesh.max_vertex_id() as usize;
-        let mut vert_quadrics = vec![QuadricError::ZERO; nv];
-        for (vid, quadric) in vert_quadrics.iter_mut().enumerate() {
-            if mesh.is_vertex(vid as i32) {
-                for tid in mesh.vtx_triangles(vid as i32) {
-                    quadric.add(tri_areas[tid as usize], &tri_quadrics[tid as usize]);
-                }
-            }
-        }
-        self.vert_quadrics = vert_quadrics;
-    }
-
-    /// Score every edge, then queue them in error order (a sorted insert
-    /// is faster).
-    fn initialize_queue(&mut self) {
-        let max_eid = self.base.mesh.max_edge_id();
-        let n = max_eid as usize;
-
-        self.edge_quadrics = vec![QEdge::default(); n];
-        if self.face_data.is_some() {
-            self.edge_uvs = vec![None; n];
-        }
-        self.edge_queue = IndexPriorityQueue::new(max_eid);
-        let mut edge_errors = vec![0.0f32; n];
-
-        for eid in 0..max_eid {
-            if self.base.mesh.is_edge(eid) {
-                let [a, b] = self.base.mesh.get_edge_v(eid);
-                let q = QuadricError::sum(
-                    &self.vert_quadrics[a as usize],
-                    &self.vert_quadrics[b as usize],
-                );
-                let (opt, err, uv) = self.score_edge(eid, &q, a, b);
-                edge_errors[eid as usize] = err as f32;
-                self.edge_quadrics[eid as usize] = QEdge {
-                    q,
-                    collapse_pt: opt,
-                    err: err as f32,
-                };
-                if let Some(slot) = self.edge_uvs.get_mut(eid as usize) {
-                    *slot = uv;
-                }
-            }
-        }
-
-        // sorted pq insert is faster, so sort edge errors array and index map
-        let mut indices: Vec<i32> = (0..max_eid).collect();
-        sort_keys_and_items_nan_first(&mut edge_errors, &mut indices);
-
-        // now do inserts
-        for (i, &eid) in indices.iter().enumerate() {
-            if self.base.mesh.is_edge(eid) {
-                self.edge_queue.insert(eid, edge_errors[i]);
-            }
-        }
     }
 
     /// The point that minimizes quadric error `q` for edge `[ea, eb]`.
