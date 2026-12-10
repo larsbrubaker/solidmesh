@@ -29,6 +29,20 @@
 //!   parallel to the axis;
 //! - A6: every arc that passes agrees (radius within `4 tau`, axis within 0.01 degrees), or the
 //!   pick is ambiguous.
+//!
+//! A5's tilt is judged on an arc's own facets before its ends (A2, A3), so an arc of facets
+//! leaning off its axis (a ball's row) is refused as curved two ways rather than for its ends. A
+//! pick no arc passes for is refused with the reason found first, except that a refusal as too
+//! narrow or not cylindrical, where the faces joined to the seed's facet turn from it about two
+//! directions more than 10 degrees apart (a ball, a torus, a rounded box's corner), is refused
+//! as [`FeatureError::DoublyCurved`]: that is why no axis fits. So is an arc's end that keeps
+//! turning (more than three quarters of its end facet's own turn) where the surface bends two
+//! ways; an end turning into a flat too narrow to prove tangent stays
+//! [`FeatureError::EndNotTangent`].
+//!
+//! A fit says whether it goes all the way round ([`CylinderFit::closed`]) and which way its
+//! faces look ([`CylinderFit::inward`]: a hole's wall looks in), so a caller names a hole, a peg
+//! and a rounded edge apart.
 
 use super::cross_section::{Chord, EndKind, Facets, Section};
 use super::solve::{across, canonical_direction, fit_circle_2d};
@@ -53,6 +67,13 @@ const WALK_START: usize = 16;
 /// Axes closer than this many degrees are one.
 const SAME_AXIS_DEGREES: f64 = 0.01;
 
+/// The least turn, in degrees, from the seed's facet to a neighbour that says which way the
+/// surface bends there.
+const TURNED_DEGREES: f64 = 0.5;
+
+/// How far apart, in degrees, two neighbours' turns must be for the surface to bend two ways.
+const TWO_WAYS_DEGREES: f64 = 10.0;
+
 /// A cylinder fitted to a region of faces.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CylinderFit {
@@ -67,6 +88,12 @@ pub struct CylinderFit {
     pub deviation: f64,
     /// The region's faces, in ascending order.
     pub faces: Vec<usize>,
+    /// Whether the region goes all the way round its axis (a hole's wall, a peg) rather than
+    /// part of the way (a rounded edge, a slot's end).
+    pub closed: bool,
+    /// Whether its faces look in towards the axis (a hole, an inside rounding) rather than out
+    /// from it (a peg, a rounded outside edge).
+    pub inward: bool,
 }
 
 /// A run of section points on one circle.
@@ -144,7 +171,17 @@ impl MeshFeatures {
             }
         }
         let Some(first) = passed.first() else {
-            return Err(arc_refusal.or(refusal).unwrap_or(FeatureError::TooNarrow));
+            let refused = arc_refusal.or(refusal).unwrap_or(FeatureError::TooNarrow);
+            // Round a surface that bends two ways at once, an axis may find no arc at all; the
+            // reason that holds whichever axis is tried is that it bends two ways.
+            return Err(match refused {
+                FeatureError::TooNarrow | FeatureError::NotCylindrical { .. }
+                    if self.bends_two_ways(&facets, seed_facet, cancel)? =>
+                {
+                    FeatureError::DoublyCurved
+                }
+                other => other,
+            });
         };
         let same_axis = libm::cos(SAME_AXIS_DEGREES.to_radians());
         for other in &passed[1..] {
@@ -163,6 +200,66 @@ impl MeshFeatures {
             }
         }
         Ok(first.clone())
+    }
+
+    /// Whether the surface round the seed's facet bends about two directions at once: of the
+    /// faces joined to it within the join limit, and the faces joined to those (which reach past
+    /// a face whose other sides are open borders, a cracked pole's), two turn from it about axes
+    /// more than [`TWO_WAYS_DEGREES`] apart. A cylinder's facets all turn about its axis, and a
+    /// flat running on tangent from a rounding turns about that same axis.
+    fn bends_two_ways(
+        &self,
+        facets: &Facets<'_>,
+        seed_facet: usize,
+        cancel: &CancelToken,
+    ) -> Result<bool, FeatureError> {
+        let join_cos = cylinder_join_cosine();
+        let turned = libm::sin(TURNED_DEGREES.to_radians());
+        let apart = libm::cos(TWO_WAYS_DEGREES.to_radians());
+        let seed = &facets.list[seed_facet];
+        let mut reached: Vec<usize> = seed.faces.clone();
+        let mut ring: Vec<usize> = seed.faces.clone();
+        let mut turns: Vec<Vector3> = Vec::new();
+        for _ring in 0..2 {
+            let mut next: Vec<usize> = Vec::new();
+            for (step, &face) in ring.iter().enumerate() {
+                check_cancel(step, cancel)?;
+                let (Ok(corners), Ok(from)) = (self.face_corners(face), self.face_normal(face))
+                else {
+                    continue;
+                };
+                for side in 0..3 {
+                    let (a, b) = (corners[side], corners[(side + 1) % 3]);
+                    if a == b {
+                        continue;
+                    }
+                    for other in self.faces_on(a, b) {
+                        if reached.contains(&other) {
+                            continue;
+                        }
+                        let Ok(normal) = self.face_normal(other) else {
+                            continue;
+                        };
+                        if normal.dot(from) < join_cos {
+                            continue;
+                        }
+                        reached.push(other);
+                        next.push(other);
+                        let turn = seed.normal.cross(normal);
+                        if turn.length() <= turned {
+                            continue;
+                        }
+                        let turn = turn.get_normal();
+                        if turns.iter().any(|held| held.dot(turn).abs() < apart) {
+                            return Ok(true);
+                        }
+                        turns.push(turn);
+                    }
+                }
+            }
+            ring = next;
+        }
+        Ok(false)
     }
 
     /// The axes the seed's facet and each smoothly joined neighbouring facet propose: across
@@ -318,13 +415,22 @@ impl MeshFeatures {
                 .iter()
                 .flat_map(|&f| facets.list[f].vertices.iter().copied()),
         );
+        let outward = facet_side(facets, section, arc.from, (cx, cy), axis);
+        // A5's tilt on the arc's own facets first: an arc of facets leaning off the axis lies on
+        // a surface that curves along the axis too, whatever its ends look like.
+        let tilt_limit = libm::sin(CYLINDER_TILT_DEGREES.to_radians());
+        if arc_facets
+            .iter()
+            .any(|&f| facets.list[f].normal.dot(axis).abs() > tilt_limit)
+        {
+            return Ok(Err(FeatureError::DoublyCurved));
+        }
         // A2 and A3 on the section.
         let mut tangent_ends = 0;
         if !arc.closed {
             if facet_count < 3 {
                 return Ok(Err(FeatureError::TooNarrow));
             }
-            let outward = facet_side(facets, section, arc.from, (cx, cy), axis);
             // Each arc facet's width across the axis, to judge its ends by (A3).
             let mut chord_widths = Vec::with_capacity(facet_count);
             for &f in &arc_facets {
@@ -378,6 +484,20 @@ impl MeshFeatures {
                             widest,
                         };
                         if !tangent(inside, normal, width, &end_at, tau) {
+                            // A curve that keeps turning past the arc on a surface bending two
+                            // ways (a ball's) is not a cylinder ending; one turning into a flat
+                            // too narrow to prove tangent, or carrying on in one direction as
+                            // another curve (an ellipse), may be, and says so.
+                            let turn =
+                                libm::atan2(inside.cross(normal).length(), inside.dot(normal));
+                            let facet_turn =
+                                2.0 * libm::asin((end_at.end_width / (2.0 * radius)).min(1.0));
+                            let seed_facet = section.facets[section.seed];
+                            if turn > 0.75 * facet_turn
+                                && self.bends_two_ways(facets, seed_facet, cancel)?
+                            {
+                                return Ok(Err(FeatureError::DoublyCurved));
+                            }
                             return Ok(Err(FeatureError::EndNotTangent));
                         }
                         tangent_ends += 1;
@@ -391,7 +511,6 @@ impl MeshFeatures {
             return Ok(Err(FeatureError::TooNarrow));
         }
         // Grow along the axis over faces whose facets are chords of this circle.
-        let tilt_limit = libm::sin(CYLINDER_TILT_DEGREES.to_radians());
         let join_cos = cylinder_join_cosine();
         let seeds: Vec<usize> = arc_facets
             .iter()
@@ -479,6 +598,8 @@ impl MeshFeatures {
             length,
             deviation,
             faces,
+            closed: arc.closed,
+            inward: outward < 0.0,
         }))
     }
 

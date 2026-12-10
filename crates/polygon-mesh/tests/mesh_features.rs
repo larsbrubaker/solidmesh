@@ -3,6 +3,8 @@
 
 #[path = "mesh_features/box_tests.rs"]
 mod box_tests;
+#[path = "mesh_features/cylinder_kind_tests.rs"]
+mod cylinder_kind_tests;
 #[path = "mesh_features/cylinder_matrix_tests.rs"]
 mod cylinder_matrix_tests;
 #[path = "mesh_features/cylinder_refusal_tests.rs"]
@@ -13,6 +15,8 @@ mod flat_rounded_tests;
 mod hole_tests;
 #[path = "mesh_features/outline_tests.rs"]
 mod outline_tests;
+#[path = "mesh_features/reading_yield_tests.rs"]
+mod reading_yield_tests;
 #[path = "mesh_features/rounded_tests.rs"]
 mod rounded_tests;
 #[path = "mesh_features/shapes.rs"]

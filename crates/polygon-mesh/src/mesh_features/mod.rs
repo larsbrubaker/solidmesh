@@ -15,7 +15,12 @@
 //!   area and outline (`flat_face.rs`);
 //! - [`fit_circle`] fits a hole's rim chain (`fit.rs`) and [`MeshFeatures::cylinder`] the
 //!   curved region round a seed face, stopping where flats run on tangent to it (`cylinder.rs`),
-//!   both on the small linear algebra of `solve.rs`.
+//!   both on the small linear algebra of `solve.rs`. The facets the cylinder search walks are
+//!   found once, on its first call or up front with [`MeshFeatures::prepare_cylinders`].
+//!
+//! A host whose UI shares the thread (the web) reads a big mesh with
+//! [`MeshFeatures::new_async`] and [`MeshFeatures::prepare_cylinders_async`], the same work with
+//! the UI offered its turn every [`FACES_PER_YIELD`] faces; each sort still runs whole.
 //!
 //! Vertices at one position count as one (a mesh read from an STL may hold a separate copy for
 //! every face), named by the lowest of their indices, so every answer gives those lowest indices.
@@ -36,6 +41,8 @@ pub use flat_face::{FlatFace, OutlineLoop};
 
 use crate::{CancelToken, Cancelled, Mesh};
 use solidmesh_math::Vector3;
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
 
 /// The least angle, in degrees, the surface turns over a sharp edge, and the least a run of two
 /// sharp edges turns at a corner.
@@ -175,20 +182,79 @@ pub struct MeshFeatures {
     pub(crate) facets: std::sync::OnceLock<cross_section::FacetTable>,
 }
 
+/// How many faces a reading of a mesh ([`MeshFeatures::new_async`]) or its facet table
+/// ([`MeshFeatures::prepare_cylinders_async`]) goes through between offers of the UI's turn.
+pub const FACES_PER_YIELD: usize = 16384;
+
+/// Runs `future` to its end at once: a reading given no UI yield never waits on anything
+/// outside itself, so it is ready on its first poll.
+pub(crate) fn finish_now<F: Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+    }
+}
+
+/// The UI yield of a reading run at once ([`finish_now`]): none.
+pub(crate) const NO_YIELD: Option<&fn() -> std::future::Ready<()>> = None;
+
+/// Offers the UI its turn through `ui_yield` (when there is one), then fails with [`Cancelled`]
+/// once `cancel` is set.
+pub(crate) async fn offer_turn<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+    ui_yield: Option<&Y>,
+    cancel: &CancelToken,
+) -> Result<(), Cancelled> {
+    if let Some(ui_yield) = ui_yield {
+        ui_yield().await;
+    }
+    if cancel.is_cancelled() {
+        return Err(Cancelled);
+    }
+    Ok(())
+}
+
 impl MeshFeatures {
     /// Reads `mesh`, finding its sharp edges and corners; stops with [`Cancelled`] once `cancel`
     /// is set.
     pub fn new(mesh: &Mesh, cancel: &CancelToken) -> Result<Self, Cancelled> {
+        finish_now(Self::read(mesh, cancel, NO_YIELD))
+    }
+
+    /// [`MeshFeatures::new`] for a job that hands the UI its thread back: the same reading,
+    /// giving the same answers, offering the host's `ui_yield` after the vertices are welded,
+    /// every [`FACES_PER_YIELD`] faces, and between its sorts. Each sort runs whole between two
+    /// offers. A cancelled reading answers [`Cancelled`]; with a `Send + Sync` yield the future
+    /// is `Send`.
+    pub async fn new_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        mesh: &Mesh,
+        cancel: &CancelToken,
+        ui_yield: Option<&Y>,
+    ) -> Result<Self, Cancelled> {
+        Self::read(mesh, cancel, ui_yield).await
+    }
+
+    /// The one reading behind [`MeshFeatures::new`] and [`MeshFeatures::new_async`].
+    async fn read<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        mesh: &Mesh,
+        cancel: &CancelToken,
+        ui_yield: Option<&Y>,
+    ) -> Result<Self, Cancelled> {
         let fail = |step: usize| check_cancel(step, cancel).map_err(|_| Cancelled);
         let positions: Vec<Vector3> = mesh.vertices.iter().map(|v| v.as_vector3()).collect();
         let welded = first_at_each_position(mesh);
-        fail(0)?;
+        offer_turn(ui_yield, cancel).await?;
         let sharp_cos = sharp_cosine();
         let mut sides = Vec::with_capacity(mesh.faces.len() * 3);
         let mut normals = Vec::with_capacity(mesh.faces.len());
         let mut corners_of = Vec::with_capacity(mesh.faces.len());
         for (index, face) in mesh.faces.iter().enumerate() {
             fail(index)?;
+            if index > 0 && index.is_multiple_of(FACES_PER_YIELD) {
+                offer_turn(ui_yield, cancel).await?;
+            }
             let corners = [face.v0, face.v1, face.v2]
                 .map(|i| usize::try_from(i).ok().and_then(|i| welded.get(i).copied()));
             let [Some(a), Some(b), Some(c)] = corners else {
@@ -206,8 +272,9 @@ impl MeshFeatures {
                 }
             }
         }
+        offer_turn(ui_yield, cancel).await?;
         sides.sort_unstable();
-        fail(0)?;
+        offer_turn(ui_yield, cancel).await?;
         let sharp: Vec<(usize, usize)> = sides
             .chunk_by(|l, r| (l.0, l.1) == (r.0, r.1))
             .filter(|faces| {
@@ -221,6 +288,7 @@ impl MeshFeatures {
             .collect();
         let mut ends: Vec<(usize, usize)> =
             sharp.iter().flat_map(|&(a, b)| [(a, b), (b, a)]).collect();
+        offer_turn(ui_yield, cancel).await?;
         ends.sort_unstable();
         let corners = ends
             .chunk_by(|l, r| l.0 == r.0)

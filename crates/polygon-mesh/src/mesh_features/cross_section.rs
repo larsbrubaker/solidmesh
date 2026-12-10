@@ -2,7 +2,8 @@
 //! connected faces on one plane: each face's corners within 16 `f32` units in the last place of
 //! the plane of the face it joins, and its normal turned from that face's by no more than three
 //! units in the last place over each face's least height (what rounding can do). The facets are
-//! found for the whole mesh on the first question and kept beside it (`FacetTable`), so a pick
+//! found for the whole mesh on the first question, or up front (`prepare_cylinders`, with a form
+//! that offers the UI its turn as it goes), and kept beside it (`FacetTable`), so a pick
 //! under the pointer costs only its own walk. Seen along a cylinder's axis, each facet
 //! of its wall collapses onto one chord of the circle, whose two ends are the facet's ruling
 //! lines. From the picked face's facet the cross-section is walked both ways, across edges
@@ -11,9 +12,13 @@
 //! points between them, and why each end stopped.
 
 use super::solve::across;
-use super::{check_cancel, cylinder_join_cosine, FeatureError, MeshFeatures};
+use super::{
+    check_cancel, cylinder_join_cosine, finish_now, offer_turn, FeatureError, MeshFeatures,
+    FACES_PER_YIELD, NO_YIELD,
+};
 use crate::CancelToken;
 use solidmesh_math::Vector3;
+use std::future::Future;
 
 /// Connected faces on one plane.
 #[derive(Debug, Clone)]
@@ -105,14 +110,47 @@ impl MeshFeatures {
     /// kept for every later one; stops with [`FeatureError::Cancelled`] once `cancel` is set,
     /// keeping nothing.
     pub(super) fn facet_table(&self, cancel: &CancelToken) -> Result<&FacetTable, FeatureError> {
+        finish_now(self.facet_table_async(cancel, NO_YIELD))
+    }
+
+    /// Finds the facets [`MeshFeatures::cylinder`] walks now rather than on its first call, so a
+    /// host can find them off its UI's frame and every pick costs the same. Answers
+    /// [`FeatureError::Cancelled`] once `cancel` is set, keeping nothing.
+    pub fn prepare_cylinders(&self, cancel: &CancelToken) -> Result<(), FeatureError> {
+        self.facet_table(cancel).map(|_| ())
+    }
+
+    /// [`MeshFeatures::prepare_cylinders`] for a job that hands the UI its thread back: the same
+    /// facets, offering the host's `ui_yield` every [`FACES_PER_YIELD`] faces. With a
+    /// `Send + Sync` yield the future is `Send`.
+    pub async fn prepare_cylinders_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        &self,
+        cancel: &CancelToken,
+        ui_yield: Option<&Y>,
+    ) -> Result<(), FeatureError> {
+        self.facet_table_async(cancel, ui_yield).await.map(|_| ())
+    }
+
+    async fn facet_table_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        &self,
+        cancel: &CancelToken,
+        ui_yield: Option<&Y>,
+    ) -> Result<&FacetTable, FeatureError> {
         if let Some(table) = self.facets.get() {
             return Ok(table);
         }
-        let table = self.find_facets(cancel)?;
+        let table = self.find_facets(cancel, ui_yield).await?;
         Ok(self.facets.get_or_init(|| table))
     }
 
-    fn find_facets(&self, cancel: &CancelToken) -> Result<FacetTable, FeatureError> {
+    async fn find_facets<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        &self,
+        cancel: &CancelToken,
+        ui_yield: Option<&Y>,
+    ) -> Result<FacetTable, FeatureError> {
+        if cancel.is_cancelled() {
+            return Err(FeatureError::Cancelled);
+        }
         let count = self.corners_of.len();
         let mut of_face = vec![NO_FACET; count];
         let mut list = Vec::new();
@@ -133,6 +171,9 @@ impl MeshFeatures {
             while next < queue.len() {
                 step += 1;
                 check_cancel(step, cancel)?;
+                if step.is_multiple_of(FACES_PER_YIELD) {
+                    offer_turn(ui_yield, cancel).await?;
+                }
                 let face = queue[next];
                 next += 1;
                 let Ok(corners) = self.face_corners(face) else {
