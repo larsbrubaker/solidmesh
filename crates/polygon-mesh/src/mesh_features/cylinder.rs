@@ -360,11 +360,24 @@ impl MeshFeatures {
         // A5's tilt on the arc's own facets first: an arc of facets leaning off the axis lies on
         // a surface that curves along the axis too, whatever its ends look like.
         let tilt_limit = libm::sin(CYLINDER_TILT_DEGREES.to_radians());
+        // a surface leaning off the axis is curved two ways only where it bends two ways (a
+        // ball); one that bends one way (a cone) is not a cylinder
+        let seed_facet = section.facets[section.seed];
+        let leaning = |this: &Self| -> Result<FeatureError, FeatureError> {
+            Ok(if this.bends_two_ways(facets, seed_facet, cancel)? {
+                FeatureError::DoublyCurved
+            } else {
+                FeatureError::NotCylindrical {
+                    deviation: f64::INFINITY,
+                    tolerance: tau,
+                }
+            })
+        };
         if arc_facets
             .iter()
             .any(|&f| facets.list[f].normal.dot(axis).abs() > tilt_limit)
         {
-            return Ok(Err(FeatureError::DoublyCurved));
+            return Ok(Err(leaning(self)?));
         }
         // A2 and A3 on the section.
         let mut tangent_ends = 0;
@@ -433,7 +446,6 @@ impl MeshFeatures {
                                 libm::atan2(inside.cross(normal).length(), inside.dot(normal));
                             let facet_turn =
                                 2.0 * libm::asin((end_at.end_width / (2.0 * radius)).min(1.0));
-                            let seed_facet = section.facets[section.seed];
                             if turn > 0.75 * facet_turn
                                 && self.bends_two_ways(facets, seed_facet, cancel)?
                             {
@@ -515,7 +527,7 @@ impl MeshFeatures {
         }
         for &face in &faces {
             if self.face_normal(face)?.dot(axis).abs() > tilt_limit {
-                return Ok(Err(FeatureError::DoublyCurved));
+                return Ok(Err(leaning(self)?));
             }
         }
         // A4: ends along the axis into smoothly joined surface need a length of a radius.
@@ -529,7 +541,7 @@ impl MeshFeatures {
             });
         let length = high - low;
         if length < radius && self.ends_smoothly(&faces, axis, tau) {
-            return Ok(Err(FeatureError::DoublyCurved));
+            return Ok(Err(leaning(self)?));
         }
         let (u, v) = across(axis);
         Ok(Ok(CylinderFit {

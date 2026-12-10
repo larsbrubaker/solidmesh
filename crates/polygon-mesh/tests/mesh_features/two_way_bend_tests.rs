@@ -1,7 +1,8 @@
 //! When a refused pick is told it is on a surface curved two ways (`FeatureError::DoublyCurved`)
 //! and when it keeps its own reason: a rounded box's edge rounded in two facets is too narrow (in
 //! one, a chamfer, it is a flat), not curved two ways, though its strips meet the corner patches
-//! at their ends; the corner patches themselves are curved two ways; a flat beside rounds (a
+//! at their ends; the corner patches themselves are curved two ways; a cone's side, curved one
+//! way, is refused but never as curved two ways; a flat beside rounds (a
 //! rounded box's sides, a box's side beside its one rounded edge, a slot's straight sides) is a
 //! flat, neither the round nor curved two ways; and a side of thousands of faces at a gentle
 //! crease is judged in a time that grows with its size, not with its square.
@@ -12,7 +13,7 @@ use solidmesh_math::Vector3;
 use solidmesh_mesh::solids::RoundedCornerBox;
 use solidmesh_mesh::{CancelToken, FeatureError, Mesh, MeshFeatures};
 
-use super::shapes::rounded_box;
+use super::shapes::{cone, rounded_box};
 use super::support::{extrude_convex, filleted_box, slot, stl_style};
 
 fn features(mesh: &Mesh) -> MeshFeatures {
@@ -47,6 +48,29 @@ fn a_rounded_boxs_edge_in_one_or_two_facets_is_too_narrow_not_curved_two_ways() 
                 let got = features.cylinder(face, &CancelToken::new());
                 if got != Err(said.clone()) {
                     wrong.push(format!("{segments} facets, face {face}: {got:?}"));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong: {:?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(12)]
+    );
+}
+
+#[test]
+fn a_cones_side_is_refused_and_never_curved_two_ways() {
+    let mut wrong = Vec::new();
+    for part in [cone(32, 5.0, 10.0), cone(64, 10.0, 5.0)] {
+        for mesh in [part.clone(), stl_style(&part)] {
+            let features = features(&mesh);
+            // its side: every face but the base's
+            for face in (0..mesh.faces.len()).filter(|&f| normal(&mesh, f).z > -0.999) {
+                let got = features.cylinder(face, &CancelToken::new());
+                if got.is_ok() || got == Err(FeatureError::DoublyCurved) {
+                    wrong.push(format!("face {face}: {got:?}"));
                 }
             }
         }
