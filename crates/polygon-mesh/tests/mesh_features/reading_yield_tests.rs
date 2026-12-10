@@ -1,7 +1,8 @@
 //! Reading a mesh's features and its facets with the UI offered its turn as it goes
 //! (`MeshFeatures::new_async`, `MeshFeatures::prepare_cylinders_async`): the same answers as the
-//! reading at once, the UI offered its turn many times on a big mesh, and a cancel at an offer
-//! stopping the reading.
+//! reading at once, the UI offered its turn many times on a big mesh, a cancel at an offer
+//! stopping the reading, and a preparation stopped before or part way through keeping nothing
+//! (the next one offers every turn again) while a finished one is kept.
 
 use std::cell::Cell;
 use std::future::Future;
@@ -12,7 +13,6 @@ use std::time::{Duration, Instant};
 use solidmesh_mesh::{CancelToken, Cancelled, FeatureError, MeshFeatures};
 
 use super::shapes::uv_sphere;
-use super::support::{hole_wall_face, plate_with_hole};
 
 /// A hand-back that is pending once, as a host's frame hand-off is.
 #[derive(Default)]
@@ -96,15 +96,54 @@ fn a_cancel_at_an_offer_stops_the_reading() {
     };
     let (read, _, _) = run(MeshFeatures::new_async(&ball, &cancel, Some(&ui_yield)));
     assert!(matches!(read, Err(Cancelled)));
+}
 
-    let (plate, _) = plate_with_hole();
-    let features = MeshFeatures::new(&plate, &CancelToken::new()).expect("not cancelled");
-    let stop = CancelToken::new();
-    stop.cancel();
-    let (prepared, _, _) = run(features.prepare_cylinders_async(&stop, Some(&ui_yield)));
-    assert_eq!(prepared, Err(FeatureError::Cancelled));
-    // nothing was kept: the facets are found again on the next pick
-    assert!(features
-        .cylinder(hole_wall_face(&plate), &CancelToken::new())
-        .is_ok());
+/// How many turns preparing `features`' facets offers, `cancel` set at the offer `cancel_at`
+/// (counting from 1) when there is one, and what it answered.
+fn prepare_offering(
+    features: &MeshFeatures,
+    cancel_at: Option<usize>,
+) -> (Result<(), FeatureError>, usize) {
+    let cancel = CancelToken::new();
+    let offers = Cell::new(0);
+    let ui_yield = || {
+        offers.set(offers.get() + 1);
+        if Some(offers.get()) == cancel_at {
+            cancel.cancel();
+        }
+        PendOnce::default()
+    };
+    let (prepared, _, _) = run(features.prepare_cylinders_async(&cancel, Some(&ui_yield)));
+    (prepared, offers.get())
+}
+
+#[test]
+fn a_cancelled_preparation_keeps_nothing_and_a_finished_one_is_kept() {
+    let ball = uv_sphere(10.0, 300, 150);
+    let read = || MeshFeatures::new(&ball, &CancelToken::new()).expect("not cancelled");
+    // what finding the facets offers from nothing
+    let (fresh, all) = prepare_offering(&read(), None);
+    fresh.expect("not cancelled");
+    assert!(all > 1, "{all} offers");
+
+    let features = read();
+    let stopped = CancelToken::new();
+    stopped.cancel();
+    assert_eq!(
+        features.prepare_cylinders(&stopped),
+        Err(FeatureError::Cancelled)
+    );
+    let (halfway, _) = prepare_offering(&features, Some(1));
+    assert_eq!(halfway, Err(FeatureError::Cancelled));
+    // both stops kept nothing: the whole finding is still to do, every offer again
+    let (again, offered) = prepare_offering(&features, None);
+    again.expect("not cancelled");
+    assert_eq!(offered, all, "the facets are found from nothing again");
+    // and once found they are kept: preparing again finds nothing to do
+    assert_eq!(prepare_offering(&features, None), (Ok(()), 0));
+    let wall = 1000;
+    assert_eq!(
+        features.cylinder(wall, &CancelToken::new()),
+        read().cylinder(wall, &CancelToken::new())
+    );
 }

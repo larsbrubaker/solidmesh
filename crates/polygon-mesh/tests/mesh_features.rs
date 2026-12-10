@@ -23,3 +23,5 @@ mod rounded_tests;
 mod shapes;
 #[path = "mesh_features/support.rs"]
 mod support;
+#[path = "mesh_features/two_way_bend_tests.rs"]
+mod two_way_bend_tests;

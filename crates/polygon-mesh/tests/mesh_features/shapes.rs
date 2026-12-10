@@ -203,6 +203,101 @@ pub fn torus(ring: f64, tube: f64, around: usize, round: usize) -> Mesh {
     b.mesh()
 }
 
+/// The cosine and sine of `degrees`, exact at whole quarter turns, so the points a rounded box
+/// shares between its patches are the same bits.
+fn turn(degrees: f64) -> (f64, f64) {
+    let quarter = degrees / 90.0;
+    if quarter.fract() == 0.0 {
+        // `as` is exact: the quarter turns here are a handful
+        match (quarter as i64).rem_euclid(4) {
+            0 => (1.0, 0.0),
+            1 => (0.0, 1.0),
+            2 => (-1.0, 0.0),
+            _ => (0.0, -1.0),
+        }
+    } else {
+        let r = degrees.to_radians();
+        (r.cos(), r.sin())
+    }
+}
+
+/// A box `2 * half` across between its flats, every edge and corner rounded by `radius` in
+/// `segments` facets a quarter turn: a ball of `radius` cut into eight corner patches and moved
+/// out to the corners, the edge strips and flats filling the gaps (`segments` faces of a strip
+/// each run its edge's whole length). Each face is turned outward and faces of no area are left
+/// out.
+pub fn rounded_box(half: (f64, f64, f64), radius: f64, segments: usize) -> Mesh {
+    let mut b = Builder::new();
+    let quarter = 90.0 / segments as f64;
+    let corners = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+    // round the box: each quadrant's longitudes, the last of one and first of the next apart by
+    // a flat
+    let columns: Vec<((f64, f64), (f64, f64))> = (0..4)
+        .flat_map(|q| {
+            (0..=segments).map(move |j| (turn((q * segments + j) as f64 * quarter), corners[q]))
+        })
+        .collect();
+    // top to bottom: the upper corners' latitudes, then the lower ones'
+    let rows: Vec<((f64, f64), f64)> = [(1.0, 0), (-1.0, segments)]
+        .iter()
+        .flat_map(|&(up, from)| {
+            (0..=segments).map(move |i| (turn(90.0 - (from + i) as f64 * quarter), up))
+        })
+        .collect();
+    let point = |row: &((f64, f64), f64), column: &((f64, f64), (f64, f64))| {
+        let ((cos_lat, sin_lat), up) = *row;
+        let ((cos_lon, sin_lon), (sx, sy)) = *column;
+        Vector3::new(
+            sx * half.0 + radius * cos_lat * cos_lon,
+            sy * half.1 + radius * cos_lat * sin_lon,
+            up * half.2 + radius * sin_lat,
+        )
+    };
+    let mut index: Vec<Vec<usize>> = Vec::new();
+    let mut at: Vec<(Vector3, usize)> = Vec::new();
+    for row in &rows {
+        let mut line = Vec::new();
+        for column in &columns {
+            let p = point(row, column);
+            let i = match at.iter().find(|(q, _)| *q == p) {
+                Some(&(_, i)) => i,
+                None => {
+                    let i = b.vertex(p);
+                    at.push((p, i));
+                    i
+                }
+            };
+            line.push(i);
+        }
+        index.push(line);
+    }
+    // the builder numbers its vertices in the order they were added, as `at` holds them
+    let spot = |i: usize| at[i].0;
+    let count = columns.len();
+    for r in 0..rows.len() - 1 {
+        for c in 0..count {
+            let n = (c + 1) % count;
+            let quad = [index[r][c], index[r][n], index[r + 1][n], index[r + 1][c]];
+            for [a, bb, cc] in [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]] {
+                let (pa, pb, pc) = (spot(a), spot(bb), spot(cc));
+                if (pb - pa).cross(pc - pa).length() == 0.0 {
+                    continue;
+                }
+                // the box is convex round the origin, so outward is away from it
+                b.triangle(a, bb, cc, (pa + pb + pc) * (1.0 / 3.0));
+            }
+        }
+    }
+    // the top and bottom flats, between the four corners the poles of the patches came to
+    for row in [0, rows.len() - 1] {
+        let c: Vec<usize> = (0..4).map(|q| index[row][q * (segments + 1)]).collect();
+        let facing = Vector3::new(0.0, 0.0, if row == 0 { 1.0 } else { -1.0 });
+        b.triangle(c[0], c[1], c[2], facing);
+        b.triangle(c[0], c[2], c[3], facing);
+    }
+    b.mesh()
+}
+
 /// An open sheet: a groove with sloping sides (a trapezoid) pressed into a flat strip, run 20
 /// along z.
 pub fn grooved_sheet() -> Mesh {

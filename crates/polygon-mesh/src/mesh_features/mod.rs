@@ -14,8 +14,9 @@
 //! - [`MeshFeatures::flat_face`] grows the flat region round a seed face and gives its plane,
 //!   area and outline (`flat_face.rs`);
 //! - [`fit_circle`] fits a hole's rim chain (`fit.rs`) and [`MeshFeatures::cylinder`] the
-//!   curved region round a seed face, stopping where flats run on tangent to it (`cylinder.rs`),
-//!   both on the small linear algebra of `solve.rs`. The facets the cylinder search walks are
+//!   curved region round a seed face, stopping where flats run on tangent to it (`cylinder.rs`,
+//!   which asks `surface_bend.rs` whether the seed's facet is a flat beside rounds or the
+//!   surface there bends two ways), both on the small linear algebra of `solve.rs`. The facets the cylinder search walks are
 //!   found once, on its first call or up front with [`MeshFeatures::prepare_cylinders`].
 //!
 //! A host whose UI shares the thread (the web) reads a big mesh with
@@ -33,6 +34,7 @@ mod cylinder;
 mod fit;
 mod flat_face;
 mod solve;
+mod surface_bend;
 
 pub use chain::EdgeChain;
 pub use cylinder::CylinderFit;
