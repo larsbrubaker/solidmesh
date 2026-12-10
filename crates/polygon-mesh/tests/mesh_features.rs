@@ -9,6 +9,8 @@ mod cylinder_kind_tests;
 mod cylinder_matrix_tests;
 #[path = "mesh_features/cylinder_refusal_tests.rs"]
 mod cylinder_refusal_tests;
+#[path = "mesh_features/face_reading_yield_tests.rs"]
+mod face_reading_yield_tests;
 #[path = "mesh_features/flat_rounded_tests.rs"]
 mod flat_rounded_tests;
 #[path = "mesh_features/hole_tests.rs"]

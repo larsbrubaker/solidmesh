@@ -48,9 +48,12 @@
 
 use super::cross_section::{Chord, EndKind, Facets, Section};
 use super::solve::{across, canonical_direction, fit_circle_2d};
-use super::{check_cancel, cylinder_join_cosine, FeatureError, MeshFeatures};
+use super::{
+    check_cancel, cylinder_join_cosine, finish_now, pace, FeatureError, MeshFeatures, NO_YIELD,
+};
 use crate::CancelToken;
 use solidmesh_math::Vector3;
+use std::future::Future;
 
 /// The largest angle, in degrees, a face of a cylinder may tilt off parallel to its axis.
 const CYLINDER_TILT_DEGREES: f64 = 3.0;
@@ -109,13 +112,31 @@ impl MeshFeatures {
     /// than three facets, not cylindrical when no three facets through it lie on one circle,
     /// doubly curved or ambiguous by the tests in this file's header.
     pub fn cylinder(&self, seed: usize, cancel: &CancelToken) -> Result<CylinderFit, FeatureError> {
+        finish_now(self.cylinder_async(seed, cancel, NO_YIELD))
+    }
+
+    /// [`MeshFeatures::cylinder`] for a job that hands the UI its thread back: the same answer to
+    /// the bit, offering the host's `ui_yield` every [`super::FACES_PER_YIELD`] faces of each loop
+    /// over a facet or a growing region (and through the facet table's reading, when it was not
+    /// prepared). With a `Send + Sync` yield the future is `Send`.
+    pub async fn cylinder_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        &self,
+        seed: usize,
+        cancel: &CancelToken,
+        ui_yield: Option<&Y>,
+    ) -> Result<CylinderFit, FeatureError> {
         self.face_normal(seed)?;
-        let facets = Facets::new(self.facet_table(cancel)?);
+        let facets = Facets::new(self.facet_table_async(cancel, ui_yield).await?);
         let seed_facet = facets.of(seed)?;
-        if self.flat_beside_rounds(&facets, seed_facet, cancel)? {
+        if self
+            .flat_beside_rounds(&facets, seed_facet, cancel, ui_yield)
+            .await?
+        {
             return Err(FeatureError::Flat);
         }
-        let axes = self.proposed_axes(&facets, seed_facet, cancel)?;
+        let axes = self
+            .proposed_axes(&facets, seed_facet, cancel, ui_yield)
+            .await?;
         if axes.is_empty() {
             return Err(FeatureError::Flat);
         }
@@ -163,7 +184,10 @@ impl MeshFeatures {
                 continue;
             }
             for arc in arcs {
-                match self.accept_arc(&facets, &section, &arc, axis, cancel)? {
+                match self
+                    .accept_arc(&facets, &section, &arc, axis, cancel, ui_yield)
+                    .await?
+                {
                     Ok(fit) => passed.push(fit),
                     Err(error) => {
                         arc_refusal.get_or_insert(error);
@@ -175,14 +199,21 @@ impl MeshFeatures {
             let refused = arc_refusal.or(refusal).unwrap_or(FeatureError::TooNarrow);
             // Round a surface that bends two ways at once, an axis may find no arc at all; the
             // reason that holds whichever axis is tried is that it bends two ways.
-            return Err(match refused {
+            let narrow = matches!(
+                refused,
                 FeatureError::TooNarrow | FeatureError::NotCylindrical { .. }
-                    if self.bends_two_ways(&facets, seed_facet, cancel)? =>
+            );
+            return Err(
+                if narrow
+                    && self
+                        .bends_two_ways(&facets, seed_facet, cancel, ui_yield)
+                        .await?
                 {
                     FeatureError::DoublyCurved
-                }
-                other => other,
-            });
+                } else {
+                    refused
+                },
+            );
         };
         let same_axis = libm::cos(SAME_AXIS_DEGREES.to_radians());
         for other in &passed[1..] {
@@ -206,16 +237,18 @@ impl MeshFeatures {
     /// The axes the seed's facet and each smoothly joined neighbouring facet propose: across
     /// both normals, then along the seed facet's longest edge within a degree of that, ascending
     /// by neighbour face and with repeats within [`SAME_AXIS_DEGREES`] dropped.
-    fn proposed_axes(
+    async fn proposed_axes<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
         &self,
         facets: &Facets<'_>,
         seed_facet: usize,
         cancel: &CancelToken,
+        ui_yield: Option<&Y>,
     ) -> Result<Vec<Vector3>, FeatureError> {
         let join_cos = cylinder_join_cosine();
         let seed_normal = facets.list[seed_facet].normal;
         let mut neighbours = Vec::new();
-        for &face in &facets.list[seed_facet].faces.clone() {
+        for (step, &face) in facets.list[seed_facet].faces.iter().enumerate() {
+            pace(step, cancel, ui_yield).await?;
             let corners = self.face_corners(face)?;
             for side in 0..3 {
                 let (a, b) = (corners[side], corners[(side + 1) % 3]);
@@ -328,13 +361,14 @@ impl MeshFeatures {
 
     /// Judges `arc` of `section` along `axis` by the tests in the header: the fit, or why it
     /// fails (the outer `Result` carries only cancellation).
-    fn accept_arc(
+    async fn accept_arc<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
         &self,
         facets: &Facets<'_>,
         section: &Section,
         arc: &Arc,
         axis: Vector3,
         cancel: &CancelToken,
+        ui_yield: Option<&Y>,
     ) -> Result<Result<CylinderFit, FeatureError>, FeatureError> {
         let count = section.points.len();
         let arc_points: Vec<(f64, f64)> = (arc.from..arc.to)
@@ -363,21 +397,24 @@ impl MeshFeatures {
         // a surface leaning off the axis is curved two ways only where it bends two ways (a
         // ball); one that bends one way (a cone) is not a cylinder
         let seed_facet = section.facets[section.seed];
-        let leaning = |this: &Self| -> Result<FeatureError, FeatureError> {
-            Ok(if this.bends_two_ways(facets, seed_facet, cancel)? {
+        let leaning = |two_ways: bool| {
+            if two_ways {
                 FeatureError::DoublyCurved
             } else {
                 FeatureError::NotCylindrical {
                     deviation: f64::INFINITY,
                     tolerance: tau,
                 }
-            })
+            }
         };
         if arc_facets
             .iter()
             .any(|&f| facets.list[f].normal.dot(axis).abs() > tilt_limit)
         {
-            return Ok(Err(leaning(self)?));
+            let two_ways = self
+                .bends_two_ways(facets, seed_facet, cancel, ui_yield)
+                .await?;
+            return Ok(Err(leaning(two_ways)));
         }
         // A2 and A3 on the section.
         let mut tangent_ends = 0;
@@ -447,7 +484,9 @@ impl MeshFeatures {
                             let facet_turn =
                                 2.0 * libm::asin((end_at.end_width / (2.0 * radius)).min(1.0));
                             if turn > 0.75 * facet_turn
-                                && self.bends_two_ways(facets, seed_facet, cancel)?
+                                && self
+                                    .bends_two_ways(facets, seed_facet, cancel, ui_yield)
+                                    .await?
                             {
                                 return Ok(Err(FeatureError::DoublyCurved));
                             }
@@ -474,7 +513,7 @@ impl MeshFeatures {
             ((dx * dx + dy * dy).sqrt() - radius).abs()
         };
         let mut grown_facets: Vec<usize> = arc_facets.clone();
-        let faces = self.grow_across(&seeds, cancel, false, |from, other, _| {
+        let along_circle = |from: usize, other: usize, _| {
             let (Ok(from_normal), Ok(normal)) = (self.face_normal(from), self.face_normal(other))
             else {
                 return false;
@@ -493,7 +532,10 @@ impl MeshFeatures {
                 grown_facets.push(index);
             }
             fits
-        })?;
+        };
+        let faces = self
+            .grow_across(&seeds, cancel, false, along_circle, ui_yield)
+            .await?;
         // A1 and A5 on the whole region.
         let tau = self.cylinder_tolerance(
             faces
@@ -525,9 +567,13 @@ impl MeshFeatures {
                 tolerance: self.size,
             }));
         }
-        for &face in &faces {
+        for (step, &face) in faces.iter().enumerate() {
+            pace(step, cancel, ui_yield).await?;
             if self.face_normal(face)?.dot(axis).abs() > tilt_limit {
-                return Ok(Err(leaning(self)?));
+                let two_ways = self
+                    .bends_two_ways(facets, seed_facet, cancel, ui_yield)
+                    .await?;
+                return Ok(Err(leaning(two_ways)));
             }
         }
         // A4: ends along the axis into smoothly joined surface need a length of a radius.
@@ -541,7 +587,10 @@ impl MeshFeatures {
             });
         let length = high - low;
         if length < radius && self.ends_smoothly(&faces, axis, tau) {
-            return Ok(Err(leaning(self)?));
+            let two_ways = self
+                .bends_two_ways(facets, seed_facet, cancel, ui_yield)
+                .await?;
+            return Ok(Err(leaning(two_ways)));
         }
         let (u, v) = across(axis);
         Ok(Ok(CylinderFit {

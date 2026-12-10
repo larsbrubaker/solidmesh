@@ -560,7 +560,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "solidmesh"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "indexmap",
  "libc",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "solidmesh-clipper"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "clipper2-rust",
  "libm",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "solidmesh-demo-wasm"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "solidmesh-math"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "libm",
  "serde",
@@ -607,7 +607,7 @@ dependencies = [
 
 [[package]]
 name = "solidmesh-mesh"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "clipper2-rust",
  "libm",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "workspace-gates"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "serde_json",
 ]
@@ -822,3 +822,27 @@ dependencies = [
  "log",
  "simd-adler32",
 ]
+
+[[patch.unused]]
+name = "agg-gui"
+version = "0.8.2"
+
+[[patch.unused]]
+name = "agg-gui-shell"
+version = "0.10.1"
+
+[[patch.unused]]
+name = "agg-gui-wgpu"
+version = "0.10.1"
+
+[[patch.unused]]
+name = "agg-rust"
+version = "2.0.0"
+
+[[patch.unused]]
+name = "ni-installer"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "ni-payload"
+version = "0.1.0"

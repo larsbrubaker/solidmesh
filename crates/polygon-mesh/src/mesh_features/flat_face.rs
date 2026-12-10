@@ -10,9 +10,10 @@
 //! the seed is never tried.
 
 use super::solve::symmetric_eigen;
-use super::{check_cancel, FeatureError, MeshFeatures};
+use super::{finish_now, pace, FeatureError, MeshFeatures, NO_YIELD};
 use crate::CancelToken;
 use solidmesh_math::Vector3;
+use std::future::Future;
 
 /// The largest angle, in degrees, between a flat face's triangles and its seed.
 pub const FLAT_DEGREES: f64 = 1.0;
@@ -56,6 +57,18 @@ pub struct FlatFace {
 impl MeshFeatures {
     /// The flat face round face `seed`.
     pub fn flat_face(&self, seed: usize, cancel: &CancelToken) -> Result<FlatFace, FeatureError> {
+        finish_now(self.flat_face_async(seed, cancel, NO_YIELD))
+    }
+
+    /// [`MeshFeatures::flat_face`] for a job that hands the UI its thread back: the same face to
+    /// the bit, offering the host's `ui_yield` every [`super::FACES_PER_YIELD`] faces of each loop
+    /// over the region. With a `Send + Sync` yield the future is `Send`.
+    pub async fn flat_face_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+        &self,
+        seed: usize,
+        cancel: &CancelToken,
+        ui_yield: Option<&Y>,
+    ) -> Result<FlatFace, FeatureError> {
         let seed_normal = self.face_normal(seed)?;
         let cos_limit = libm::cos(FLAT_DEGREES.to_radians());
         let near_seed = |other: usize| {
@@ -64,15 +77,21 @@ impl MeshFeatures {
         };
         // Pass one: each face joins when its corners lie on the plane of the face it is reached
         // from, so a run of faces that bends a little at every edge stops at the first bend.
-        let mut faces = self.grow(&[seed], cancel, |from, other, _| {
-            near_seed(other) && self.on_face_plane(from, other, 8.0)
-        })?;
+        let mut faces = self
+            .grow_across(
+                &[seed],
+                cancel,
+                true,
+                |from, other, _| near_seed(other) && self.on_face_plane(from, other, 8.0),
+                ui_yield,
+            )
+            .await?;
         // Pass two: the plane through all the region's corners, the region grown again on it,
         // until it stops changing.
         let mut plane = self.corner_plane(&faces, seed_normal);
         for _round in 0..3 {
             let (normal, offset) = plane;
-            let regrown = self.grow(&[seed], cancel, |_, other, _| {
+            let on_plane = |_, other: usize, _| {
                 near_seed(other)
                     && self.face_corners(other).is_ok_and(|corners| {
                         let points = corners.map(|v| self.positions[v]);
@@ -81,7 +100,10 @@ impl MeshFeatures {
                             .iter()
                             .all(|p| (normal.dot(*p) - offset).abs() <= tau)
                     })
-            })?;
+            };
+            let regrown = self
+                .grow_across(&[seed], cancel, true, on_plane, ui_yield)
+                .await?;
             let stable = regrown == faces;
             faces = regrown;
             plane = self.corner_plane(&faces, seed_normal);
@@ -92,10 +114,10 @@ impl MeshFeatures {
         let (normal, offset) = plane;
         let mut area = 0.0;
         for (step, &face) in faces.iter().enumerate() {
-            check_cancel(step, cancel)?;
+            pace(step, cancel, ui_yield).await?;
             area += self.face_area(face)?;
         }
-        let mut loops = self.outline_loops(&faces, cancel)?;
+        let mut loops = self.outline_loops(&faces, cancel, ui_yield).await?;
         // Outer first: the loop going round the most area the faces' way (the earliest on a
         // tie); then the holes, the largest area first (the earliest on a tie).
         let signed: Vec<f64> = loops
@@ -138,13 +160,15 @@ impl MeshFeatures {
 
     /// The closed loops of the region's border edges (the sides no other face of the region
     /// shares), each followed in its faces' direction, starting from its lowest vertex.
-    fn outline_loops(
+    async fn outline_loops<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
         &self,
         faces: &[usize],
         cancel: &CancelToken,
+        ui_yield: Option<&Y>,
     ) -> Result<Vec<OutlineLoop>, FeatureError> {
         let mut directed: Vec<(usize, usize)> = Vec::with_capacity(faces.len() * 3);
-        for &face in faces {
+        for (step, &face) in faces.iter().enumerate() {
+            pace(step, cancel, ui_yield).await?;
             let corners = self.face_corners(face)?;
             for side in 0..3 {
                 let (a, b) = (corners[side], corners[(side + 1) % 3]);
@@ -181,7 +205,7 @@ impl MeshFeatures {
             let mut step = 0;
             while current != first {
                 step += 1;
-                check_cancel(step, cancel)?;
+                pace(step, cancel, ui_yield).await?;
                 vertices.push(current);
                 let from = border.partition_point(|e| e.0 < current);
                 let to = border.partition_point(|e| e.0 <= current);

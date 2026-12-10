@@ -19,9 +19,10 @@
 
 use super::cross_section::Facets;
 use super::solve::across;
-use super::{check_cancel, cylinder_join_cosine, FeatureError, MeshFeatures};
+use super::{check_cancel, cylinder_join_cosine, pace, FeatureError, MeshFeatures};
 use crate::CancelToken;
 use solidmesh_math::Vector3;
+use std::future::Future;
 
 /// How strongly, as a share of the way it bends most, a surface must bend the other way round
 /// the seed's facet to bend two ways: a ball bends both ways alike (a share near 1); a
@@ -38,18 +39,19 @@ impl MeshFeatures {
     /// Whether the seed's facet is a flat beside rounds: it joins at least one facet smoothly, and
     /// across the edge each such facet shares with it, the seed's facet is more than
     /// [`FLAT_WIDER`] times as wide as that facet.
-    pub(super) fn flat_beside_rounds(
+    pub(super) async fn flat_beside_rounds<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
         &self,
         facets: &Facets<'_>,
         seed_facet: usize,
         cancel: &CancelToken,
+        ui_yield: Option<&Y>,
     ) -> Result<bool, FeatureError> {
         let join_cos = cylinder_join_cosine();
         let seed = &facets.list[seed_facet];
         // each smoothly joined neighbouring facet once, with the direction of an edge it shares
         let mut joined: Vec<(usize, Vector3)> = Vec::new();
         for (step, &face) in seed.faces.iter().enumerate() {
-            check_cancel(step, cancel)?;
+            pace(step, cancel, ui_yield).await?;
             let Ok(corners) = self.face_corners(face) else {
                 continue;
             };
@@ -110,11 +112,12 @@ impl MeshFeatures {
     /// edge's length keeps it to what is near: a long strip of a rounded edge meets a box's
     /// corner patch only at its short ends. Each face of the facet is looked at once, so the
     /// cost is the facet's size.
-    pub(super) fn bends_two_ways(
+    pub(super) async fn bends_two_ways<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
         &self,
         facets: &Facets<'_>,
         seed_facet: usize,
         cancel: &CancelToken,
+        ui_yield: Option<&Y>,
     ) -> Result<bool, FeatureError> {
         let join_cos = cylinder_join_cosine();
         let seed = &facets.list[seed_facet];
@@ -122,7 +125,7 @@ impl MeshFeatures {
         // the tensor within the facet's plane: [uu, uv; uv, vv]
         let (mut uu, mut uv, mut vv) = (0.0, 0.0, 0.0);
         for (step, &face) in seed.faces.iter().enumerate() {
-            check_cancel(step, cancel)?;
+            pace(step, cancel, ui_yield).await?;
             let Ok(corners) = self.face_corners(face) else {
                 continue;
             };

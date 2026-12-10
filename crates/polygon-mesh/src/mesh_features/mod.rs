@@ -20,8 +20,11 @@
 //!   found once, on its first call or up front with [`MeshFeatures::prepare_cylinders`].
 //!
 //! A host whose UI shares the thread (the web) reads a big mesh with
-//! [`MeshFeatures::new_async`] and [`MeshFeatures::prepare_cylinders_async`], the same work with
-//! the UI offered its turn every [`FACES_PER_YIELD`] faces; each sort still runs whole.
+//! [`MeshFeatures::new_async`] and [`MeshFeatures::prepare_cylinders_async`], and a picked face
+//! with [`MeshFeatures::flat_face_async`] and [`MeshFeatures::cylinder_async`]: the same work,
+//! the UI offered its turn every [`FACES_PER_YIELD`] faces of each loop over faces ([`pace`]);
+//! each sort still runs whole. The plain calls run the same code with no turns offered
+//! ([`finish_now`]), so both give the same answer to the bit.
 //!
 //! Vertices at one position count as one (a mesh read from an STL may hold a separate copy for
 //! every face), named by the lowest of their indices, so every answer gives those lowest indices.
@@ -148,6 +151,20 @@ impl From<Cancelled> for FeatureError {
     fn from(_: Cancelled) -> Self {
         Self::Cancelled
     }
+}
+
+/// [`check_cancel`] at step `step` of a loop over faces, and every [`FACES_PER_YIELD`]th step
+/// after the first, the UI offered its turn through `ui_yield` (when there is one).
+pub(crate) async fn pace<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+    step: usize,
+    cancel: &CancelToken,
+    ui_yield: Option<&Y>,
+) -> Result<(), FeatureError> {
+    check_cancel(step, cancel)?;
+    if step > 0 && step.is_multiple_of(FACES_PER_YIELD) {
+        offer_turn(ui_yield, cancel).await?;
+    }
+    Ok(())
 }
 
 /// Fails with [`FeatureError::Cancelled`] every [`CANCEL_STRIDE`]th step once `cancel` is set.
@@ -392,24 +409,16 @@ impl MeshFeatures {
 
     /// Grows a region of faces from `seeds` across edges with exactly two faces that `joins`
     /// accepts (given the face it leaves, the face it reaches and the edge's welded vertices),
-    /// breadth first; the faces in ascending order.
-    pub(crate) fn grow(
-        &self,
-        seeds: &[usize],
-        cancel: &CancelToken,
-        joins: impl FnMut(usize, usize, (usize, usize)) -> bool,
-    ) -> Result<Vec<usize>, FeatureError> {
-        self.grow_across(seeds, cancel, true, joins)
-    }
-
-    /// [`Self::grow`], crossing sharp edges too when `stop_at_sharp` is false (the cylinder
-    /// judges its own join limit).
-    pub(crate) fn grow_across(
+    /// breadth first, never across a sharp edge when `stop_at_sharp` (the cylinder judges its
+    /// own join limit); the faces in ascending order. The UI is offered its turn through
+    /// `ui_yield` as the region grows ([`pace`]).
+    pub(crate) async fn grow_across<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
         &self,
         seeds: &[usize],
         cancel: &CancelToken,
         stop_at_sharp: bool,
         mut joins: impl FnMut(usize, usize, (usize, usize)) -> bool,
+        ui_yield: Option<&Y>,
     ) -> Result<Vec<usize>, FeatureError> {
         let mut inside = vec![false; self.corners_of.len()];
         let mut region = Vec::with_capacity(seeds.len());
@@ -421,7 +430,7 @@ impl MeshFeatures {
         }
         let mut next = 0;
         while next < region.len() {
-            check_cancel(next, cancel)?;
+            pace(next, cancel, ui_yield).await?;
             let face = region[next];
             next += 1;
             let Ok(corners) = self.face_corners(face) else {

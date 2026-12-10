@@ -131,7 +131,7 @@ impl MeshFeatures {
         self.facet_table_async(cancel, ui_yield).await.map(|_| ())
     }
 
-    async fn facet_table_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
+    pub(super) async fn facet_table_async<F: Future<Output = ()>, Y: Fn() -> F + ?Sized>(
         &self,
         cancel: &CancelToken,
         ui_yield: Option<&Y>,
