@@ -47,10 +47,10 @@ fn watched(
     progress: impl Fn(LevelLineProgress) + 'static,
     throttle_ms: Option<i64>,
 ) -> Rc<WorkBudget> {
-    let mut budget = WorkBudget::with_cancellation(limit, token, Some(Rc::new(progress)))
+    let budget = WorkBudget::with_cancellation(limit, token, Some(Rc::new(progress)))
         .expect("a positive limit");
     if let Some(ms) = throttle_ms {
-        budget.report_throttle_ms = ms;
+        budget.report_throttle_ms.set(ms);
     }
     Rc::new(budget)
 }

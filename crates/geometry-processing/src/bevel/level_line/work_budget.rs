@@ -110,9 +110,12 @@ pub struct WorkBudget {
     /// its own doubles. Carried here because this is the one object every build of a call, and
     /// every pinch-ladder probe, already receives.
     pub input_is_float_stored: bool,
-    /// The shortest gap between two progress reports, in milliseconds of wall clock. Settable only
-    /// so a test can see every charge's report without racing the clock (default 50).
-    pub report_throttle_ms: i64,
+    /// The shortest gap, in milliseconds of wall clock, between two progress reports that a
+    /// charge sends between phase changes (default 50). A `Cell` so a test can set it on a budget
+    /// already shared, through the budget watch (`level_line_routing::set_watch_budget`): 0 hears
+    /// every cancellation check's report, and `i64::MAX` hears only the phase-change reports, so
+    /// what the test hears does not depend on how fast the machine is.
+    pub report_throttle_ms: Cell<i64>,
     /// Whether the pair corner's end-face field is turned OFF for this build (a per-flow
     /// switch, on by default): a per-flow switch travels with the build, not the
     /// thread, so whoever creates the budget captures the caller's setting here, and
@@ -491,7 +494,7 @@ impl WorkBudget {
         }
 
         if self.progress.is_some()
-            && tick_count_ms() - self.last_report_ms.get() >= self.report_throttle_ms
+            && tick_count_ms() - self.last_report_ms.get() >= self.report_throttle_ms.get()
         {
             self.report_now();
         }
@@ -571,9 +574,9 @@ impl WorkBudget {
     /// read every `CancelCheckEvery` charges, so a cancel lands within a few milliseconds of work
     /// wherever the build has got to; the report is called on every phase change and at most every
     /// [`WorkBudget::report_throttle_ms`] between. Wall clock is allowed there alone: it only
-    /// decides how often the bar is told, and no result depends on it. The settable options
-    /// (`input_is_float_stored`, `report_throttle_ms`) are the public fields, set before the budget
-    /// is shared. The per-flow switches start at their defaults.
+    /// decides how often the bar is told, and no result depends on it. The settable options are
+    /// the public fields: `input_is_float_stored` set before the budget is shared, and
+    /// `report_throttle_ms` (a `Cell`) at any time. The per-flow switches start at their defaults.
     pub fn with_cancellation(
         limit: i64,
         cancellation_token: CancelToken,
@@ -588,7 +591,7 @@ impl WorkBudget {
             progress,
             limit,
             input_is_float_stored: false,
-            report_throttle_ms: 50,
+            report_throttle_ms: Cell::new(50),
             pair_corner_end_face_field_off: Cell::new(false),
             both_sided_members_off: Cell::new(false),
             run_outs_on: Cell::new(super::band_group_fields::flow_run_outs_on()),

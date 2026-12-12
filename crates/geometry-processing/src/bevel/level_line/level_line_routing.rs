@@ -260,7 +260,9 @@ pub fn watch_budget() -> Option<BudgetWatch> {
 }
 
 /// Sets (or clears) [`watch_budget`]. A test seam like the chain watch: a test sums
-/// `WorkBudget::spent` over a rebuild's allowances to judge how much WORK a build did.
+/// `WorkBudget::spent` over a rebuild's allowances to judge how much WORK a build did, or sets each
+/// allowance's `WorkBudget::report_throttle_ms` to `i64::MAX` to hear only the phase-change
+/// progress reports, whatever the machine's speed.
 pub fn set_watch_budget(watch: Option<BudgetWatch>) {
     WATCH_BUDGET.with(|w| *w.borrow_mut() = watch);
 }

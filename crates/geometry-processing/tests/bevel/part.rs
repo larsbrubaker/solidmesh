@@ -25,6 +25,8 @@ pub(crate) mod part_pick_memo_crossing_tests;
 pub(crate) mod part_pick_memo_tests;
 #[path = "part_progress_bar_tests.rs"]
 pub(crate) mod part_progress_bar_tests;
+#[path = "part/part_progress_without_the_clock_tests.rs"]
+pub(crate) mod part_progress_without_the_clock_tests;
 #[path = "part/part_prologue_tests.rs"]
 pub(crate) mod part_prologue_tests;
 #[path = "part_refusal_place_tests.rs"]

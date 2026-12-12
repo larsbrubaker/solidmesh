@@ -117,7 +117,7 @@ fn budget(limit: i64, token: solidmesh_mesh::CancelToken) -> std::rc::Rc<WorkBud
         progress: None,
         limit,
         input_is_float_stored: false,
-        report_throttle_ms: 50,
+        report_throttle_ms: Cell::new(50),
         pair_corner_end_face_field_off: Cell::new(false),
         both_sided_members_off: Cell::new(false),
         run_outs_on: Cell::new(false),

@@ -21,7 +21,7 @@ fn rust_only_a_work_budget_is_a_positive_count_with_the_flow_defaults() {
     assert!(WorkBudget::new(-3).is_err());
     let budget = WorkBudget::new(10).expect("a positive limit");
     assert_eq!(budget.limit, 10);
-    assert_eq!(budget.report_throttle_ms, 50);
+    assert_eq!(budget.report_throttle_ms.get(), 50);
     assert!(!budget.input_is_float_stored);
     assert!(!budget.run_outs_on.get());
     assert!(!budget.square_crease_clips_off.get());
