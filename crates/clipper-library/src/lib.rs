@@ -63,6 +63,7 @@
 //! `agg_path::clipper_library`, `agg_path::curve_tolerance`,
 //! `agg_path::data_converters_2d::get_corrected_winding`), where it converts paths to and from
 //! these polygons.
+#![forbid(unsafe_code)]
 
 pub mod clean_polygon;
 pub mod clipper6;

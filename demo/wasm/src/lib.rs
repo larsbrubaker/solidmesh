@@ -28,6 +28,7 @@
 //!   them in wasm, and the picks applied at one radius in one `solidmesh::bevel_part` call;
 //!   `fillet_words*` word the kernel's refusal codes in English and `fillet_json` writes the
 //!   picks and rows the page reads.
+#![forbid(unsafe_code)]
 
 use js_sys::{Float32Array, Object, Reflect, Uint32Array, Uint8Array};
 use solidmesh::mesh::processors::stl_writer;

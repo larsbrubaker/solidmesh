@@ -85,6 +85,7 @@
 //! path model, and `tests/kernel_boundary_tests.rs` reads the crate's `Cargo.toml` to guard that
 //! split. `path` and the path corners work on plain contours, already flattened. The crate root
 //! and [`pick`] re-export the documented surface from those modules.
+#![forbid(unsafe_code)]
 
 pub use solidmesh_clipper as clipper;
 pub use solidmesh_math as math;

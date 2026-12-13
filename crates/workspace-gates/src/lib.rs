@@ -11,3 +11,4 @@
 //! Each gate walks the workspace rather than naming crates, so a crate that moves in is covered
 //! at once, and each gate's failure message teaches the rule it holds. There is deliberately no
 //! library code here.
+#![forbid(unsafe_code)]

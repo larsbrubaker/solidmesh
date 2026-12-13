@@ -97,6 +97,7 @@
 //! Conventions follow vector-math: queries are methods on `Mesh` and `Face`, indices are
 //! `i32` (the sizes saved files and the model use), and matrices are row-major with row
 //! vectors (`p * M`). Long operations take a [`CancelToken`].
+#![forbid(unsafe_code)]
 
 pub mod analysis_remesh;
 pub mod cancel;

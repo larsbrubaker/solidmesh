@@ -56,6 +56,7 @@
 //! Conventions: constructors and static helpers are associated functions, read-only values are
 //! methods (`length()`), in-place and by-value variants that compute the same thing are one
 //! function, multiple results come back as tuples, and fields are lowercase `x/y/z/w`.
+#![forbid(unsafe_code)]
 
 mod axis_aligned_bounding_box;
 pub mod bvh;
