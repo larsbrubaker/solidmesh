@@ -305,12 +305,7 @@ pub(crate) fn to_rust_mesh_data(mesh: &Mesh, single_precision: bool) -> MeshGL64
 
     // Face indices are i32; a negative one is out of bounds for the kernel either way, so it is
     // passed as the u64 it wraps to and the import reports VertexOutOfBounds.
-    let mut tri_verts = Vec::with_capacity(mesh.faces.len() * 3);
-    for face in mesh.faces.iter() {
-        tri_verts.push(face.v0 as u64);
-        tri_verts.push(face.v1 as u64);
-        tri_verts.push(face.v2 as u64);
-    }
+    let tri_verts = crate::kernel_indices::encode(&mesh.faces);
 
     MeshGL64 {
         num_prop: 3,

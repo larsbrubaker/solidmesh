@@ -111,6 +111,7 @@ mod face_data;
 mod face_split;
 mod face_texture_fill;
 mod g3;
+mod kernel_indices;
 mod mesh;
 pub mod mesh_distance;
 mod mesh_edge_graph;

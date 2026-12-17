@@ -221,6 +221,13 @@ when to weld, and installing the result are outside this proof. Welding
 can intentionally change connectivity. Face colors are remapped by source
 index, with the uncolored fallback for missing entries.
 
+The [MeshGL64 boundary](crates/polygon-mesh/src/kernel_indices.rs)
+checks complete property rows and triangles, direct property merges,
+bounded run ranges and lossless conversion of valid triangle indices.
+Malformed geometry returns a kernel error. Invalid run ranges cannot wrap
+into another face's color or image. The proofs cover these index operations,
+leaving the kernel itself and the texture sampling code outside their scope.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
 tuple sorting and hash table operations. They assume successful allocation.
 Geometric repair decisions and Boolean operations are outside this proof.

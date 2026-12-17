@@ -188,30 +188,19 @@ pub(crate) fn build_textured_mesh(
     original_id_to_images: &HashMap<i32, ImagePalette>,
     operation_name: &str,
 ) -> Result<Mesh, BooleanError> {
-    let num_prop = exported.num_prop as usize;
-    if num_prop < TEXTURED_NUM_PROP {
-        return Err(BooleanError::Kernel {
-            message: format!(
-                "Manifold {operation_name} result has {num_prop} properties per vertex, expected {TEXTURED_NUM_PROP}"
-            ),
-        });
-    }
+    let num_prop =
+        super::manifold_result_reader::result_stride(exported, TEXTURED_NUM_PROP, operation_name)?;
     let property_count = exported.vert_properties.len() / num_prop;
-
-    // Each property vertex's position vertex: itself unless a merge pair sends it elsewhere.
-    let mut position_of: Vec<usize> = (0..property_count).collect();
-    for (&from, &to) in exported
-        .merge_from_vert
-        .iter()
-        .zip(exported.merge_to_vert.iter())
-    {
-        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
-            continue;
-        };
-        if from < property_count && to < property_count {
-            position_of[from] = to;
-        }
-    }
+    let position_of = crate::kernel_indices::positions(
+        property_count,
+        &exported.merge_from_vert,
+        &exported.merge_to_vert,
+    )
+    .ok_or_else(|| BooleanError::Kernel {
+        message: format!(
+            "Manifold {operation_name} result has inconsistent property vertex merges"
+        ),
+    })?;
     // Position vertices in property order, so the mesh's vertex order follows the kernel's.
     let mut vertex_of = vec![usize::MAX; property_count];
     let mut mesh = Mesh::new();
@@ -290,19 +279,10 @@ fn face_pictures(
         let Some(palette) = original_id_to_images.get(&(original_id as i32)) else {
             continue;
         };
-        let Some(&start) = run_index.get(run) else {
+        let Some((start, end)) = crate::kernel_indices::span(run_index, run, face_count) else {
             continue;
         };
-        let end = run_index
-            .get(run + 1)
-            .map_or(face_count, |&end| (end / 3) as usize)
-            .min(face_count);
-        for (tri, picture) in pictures
-            .iter_mut()
-            .enumerate()
-            .take(end)
-            .skip((start / 3) as usize)
-        {
+        for (tri, picture) in pictures.iter_mut().enumerate().take(end).skip(start) {
             *picture = exported
                 .face_id
                 .get(tri)

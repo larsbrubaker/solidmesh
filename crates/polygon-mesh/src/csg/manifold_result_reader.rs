@@ -67,35 +67,47 @@ pub fn to_mesh(result: &Manifold, operation_name: &str) -> Result<Mesh, BooleanE
 }
 
 fn build_mesh(exported: &MeshGL64, operation_name: &str) -> Result<Mesh, BooleanError> {
-    let num_prop = exported.num_prop as usize;
-    // The export promises at least x, y, z per vertex. Checked rather than assumed because
-    // num_prop is the loop stride below, and a zero would spin.
-    if num_prop < 3 {
-        return Err(BooleanError::Kernel {
-            message: format!(
-                "Manifold {operation_name} result has {num_prop} properties per vertex, expected at least 3"
-            ),
-        });
-    }
-
+    let num_prop = result_stride(exported, 3, operation_name)?;
     let mut mesh = Mesh::new();
-    let vertices = &exported.vert_properties;
-    let mut i = 0;
-    while i + 2 < vertices.len() {
+    for row in exported.vert_properties.chunks_exact(num_prop) {
         mesh.vertices.push(Vector3Float::from_vector3(Vector3::new(
-            vertices[i],
-            vertices[i + 1],
-            vertices[i + 2],
+            row[0], row[1], row[2],
         )));
-        i += num_prop;
     }
 
+    let index = |corner| {
+        crate::kernel_indices::decode(corner, mesh.vertices.len()).ok_or_else(|| {
+            BooleanError::Kernel {
+                message: format!(
+                    "Manifold {operation_name} result names invalid position vertex {corner}"
+                ),
+            }
+        })
+    };
     for tri in exported.tri_verts.as_chunks::<3>().0 {
-        let face = Face::new(tri[0] as i32, tri[1] as i32, tri[2] as i32, &mesh.vertices);
+        let face = Face::new(
+            index(tri[0])?,
+            index(tri[1])?,
+            index(tri[2])?,
+            &mesh.vertices,
+        );
         mesh.faces.push(face);
     }
 
     Ok(mesh)
+}
+
+/// Both readers need complete property rows and whole triangles before
+/// indexing positions, UVs or face provenance.
+pub(super) fn result_stride(
+    exported: &MeshGL64,
+    minimum: usize,
+    operation_name: &str,
+) -> Result<usize, BooleanError> {
+    crate::kernel_indices::layout(exported.num_prop, minimum, exported.vert_properties.len(), exported.tri_verts.len())
+        .ok_or_else(|| BooleanError::Kernel {
+            message: format!("Manifold {operation_name} result has {} properties per vertex (minimum {minimum}), {} property values and {} triangle indices, expected complete rows", exported.num_prop, exported.vert_properties.len(), exported.tri_verts.len()),
+        })
 }
 
 /// Per-face colors from a boolean result's run data.
@@ -138,13 +150,7 @@ fn extract_face_colors_from_runs(
         .unwrap_or(Mesh::UNKNOWN_FACE_COLOR);
 
     for (run_idx, &original_id) in run_original_id.iter().enumerate() {
-        let start_tri = (run_index[run_idx] / 3) as usize;
-        let end_tri = if run_idx + 1 < run_index.len() {
-            (run_index[run_idx + 1] / 3) as usize
-        } else {
-            face_count
-        };
-        let end_tri = end_tri.min(face_count);
+        let (start_tri, end_tri) = crate::kernel_indices::span(run_index, run_idx, face_count)?;
         // Signed on the manifold, unsigned in the run data; the cast reinterprets the bits.
         let palette = original_id_to_palette.get(&(original_id as i32));
         if palette.is_some() {
@@ -168,3 +174,7 @@ fn extract_face_colors_from_runs(
 
     any_run_attributed.then_some(face_colors)
 }
+
+#[cfg(test)]
+#[path = "../../tests/csg/result_indices.rs"]
+mod result_indices;
