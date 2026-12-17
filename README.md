@@ -257,6 +257,13 @@ checks that the combined count fits a signed 32-bit index. Flat index
 lists round-trip complete triples and drop a trailing partial triple.
 The normal callback requires valid positions for the emitted corners.
 
+[Clipper 6 edge selection](crates/clipper-library/src/clipper6/contribution.rs)
+uses the subject and clip fill rules independently. A closed edge contributes
+exactly when the Boolean answer changes across it. The proofs also cover
+open subject lines and signed winding transitions. They assume unit crossing
+directions for closed edges, representable counts and normalized even-odd
+parity. The sweep's geometric ordering remains outside the proof.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
 tuple sorting and hash table operations. They assume successful allocation.
 Geometric repair decisions and Boolean operations are outside this proof.

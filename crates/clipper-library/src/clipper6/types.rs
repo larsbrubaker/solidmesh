@@ -23,27 +23,7 @@ pub struct IntRect {
     pub bottom: i64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClipType {
-    Intersection,
-    Union,
-    Difference,
-    Xor,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PolyType {
-    Subject,
-    Clip,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PolyFillType {
-    EvenOdd,
-    NonZero,
-    Positive,
-    Negative,
-}
+pub use super::contribution::{ClipType, PolyFillType, PolyType};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinType {

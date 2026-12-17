@@ -405,60 +405,15 @@ impl Clipper {
         let (pft, pft2) = self.fill_types(edge);
         let e = &self.edges[edge];
 
-        match pft {
-            PolyFillType::EvenOdd => {
-                //return false if a subj line has been flagged as inside a subj polygon
-                if e.wind_delta == 0 && e.wind_cnt != 1 {
-                    return false;
-                }
-            }
-            PolyFillType::NonZero => {
-                if e.wind_cnt.abs() != 1 {
-                    return false;
-                }
-            }
-            PolyFillType::Positive => {
-                if e.wind_cnt != 1 {
-                    return false;
-                }
-            }
-            PolyFillType::Negative => {
-                if e.wind_cnt != -1 {
-                    return false;
-                }
-            }
-        }
-
-        let outside_other = || match pft2 {
-            PolyFillType::EvenOdd | PolyFillType::NonZero => e.wind_cnt2 == 0,
-            PolyFillType::Positive => e.wind_cnt2 <= 0,
-            PolyFillType::Negative => e.wind_cnt2 >= 0,
-        };
-        let inside_other = || match pft2 {
-            PolyFillType::EvenOdd | PolyFillType::NonZero => e.wind_cnt2 != 0,
-            PolyFillType::Positive => e.wind_cnt2 > 0,
-            PolyFillType::Negative => e.wind_cnt2 < 0,
-        };
-
-        match self.clip_type {
-            ClipType::Intersection => inside_other(),
-            ClipType::Union => outside_other(),
-            ClipType::Difference => {
-                if e.poly_typ == PolyType::Subject {
-                    outside_other()
-                } else {
-                    inside_other()
-                }
-            }
-            ClipType::Xor => {
-                if e.wind_delta == 0 {
-                    //XOr always contributing unless open
-                    outside_other()
-                } else {
-                    true
-                }
-            }
-        }
+        super::contribution::contributes(
+            self.clip_type,
+            e.poly_typ,
+            pft,
+            pft2,
+            e.wind_delta == 0,
+            e.wind_cnt,
+            e.wind_cnt2,
+        )
     }
 
     fn set_winding_count(&mut self, edge: usize) {
@@ -523,41 +478,8 @@ impl Clipper {
                 //nonZero, Positive or Negative filling ...
                 let (prev_wind_cnt, prev_wind_delta) =
                     (self.edges[prev].wind_cnt, self.edges[prev].wind_delta);
-                self.edges[edge].wind_cnt = if prev_wind_cnt * prev_wind_delta < 0 {
-                    //prev edge is 'decreasing' WindCount (WC) toward zero
-                    //so we're outside the previous polygon ...
-                    if prev_wind_cnt.abs() > 1 {
-                        //outside prev poly but still inside another.
-                        //when reversing direction of prev poly use the same WC
-                        if prev_wind_delta * edge_wind_delta < 0 {
-                            prev_wind_cnt
-                        } else {
-                            //otherwise continue to 'decrease' WC ...
-                            prev_wind_cnt + edge_wind_delta
-                        }
-                    } else if edge_wind_delta == 0 {
-                        //now outside all polys of same polytype so set own WC ...
-                        1
-                    } else {
-                        edge_wind_delta
-                    }
-                } else {
-                    //prev edge is 'increasing' WindCount (WC) away from zero
-                    //so we're inside the previous polygon ...
-                    if edge_wind_delta == 0 {
-                        if prev_wind_cnt < 0 {
-                            prev_wind_cnt - 1
-                        } else {
-                            prev_wind_cnt + 1
-                        }
-                    } else if prev_wind_delta * edge_wind_delta < 0 {
-                        //if wind direction is reversing prev then use same WC
-                        prev_wind_cnt
-                    } else {
-                        //otherwise add to WC ...
-                        prev_wind_cnt + edge_wind_delta
-                    }
-                };
+                self.edges[edge].wind_cnt =
+                    super::contribution::advance(prev_wind_cnt, prev_wind_delta, edge_wind_delta);
                 self.edges[edge].wind_cnt2 = self.edges[prev].wind_cnt2;
                 e = self.edges[prev].next_in_ael; //ie get ready to calc WindCnt2
             }

@@ -44,7 +44,7 @@ manifold-rust = { path = "../../../manifold-rust", version = "0.19.9" }
 # outline from a hole. Nothing here clips, offsets or simplifies with it.
 clipper2-rust = { path = "../../../clipper2-rust", version = "2.0.0" }
 # The SGI GLU tessellator for `CachedTesselator`: tess2-rust, from the sibling checkout (../tess2-rust, github.com/larsbrubaker/tess2-rust).
-tess2-rust = { path = "../../../tess2-rust", version = "1.2.1" }
+tess2-rust = { path = "../../../tess2-rust", version = "1.2.2" }
 
 # Native hosts get the kernel's `parallel` feature; the browser does not, because
 # wasm32-unknown-unknown has no threads to schedule on. Only determinism-preserving sites are parallel, so the geometry is identical.

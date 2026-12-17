@@ -9,6 +9,8 @@ pub type Vector3Float = [f32; 3];
 mod adjacency;
 #[path = "../crates/polygon-mesh/src/components.rs"]
 mod components;
+#[path = "../crates/clipper-library/src/clipper6/contribution.rs"]
+mod contribution;
 mod coverage;
 mod edits;
 mod incidence;

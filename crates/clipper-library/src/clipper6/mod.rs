@@ -11,7 +11,7 @@
 //!
 //! Files by responsibility: [`types`] (edges, out-records, enums, errors), `clipper_base`
 //! (`ClipperBase`: AddPath, bounds, local minima, scanbeams, the AEL), `engine` (`Clipper`:
-//! Execute and the sweep's winding rules), `horizontals` (intersections, horizontals, maxima),
+//! Execute and the sweep), `contribution` (fill and Boolean decisions), `horizontals` (intersections, horizontals, maxima),
 //! `out_polys` (output points and records, results, PolyTree), `joins` (common-edge joins
 //! and strictly-simple splitting), [`poly_tree`], [`offset`] (`ClipperOffset`), [`statics`]
 //! (`Area`, `PointInPolygon`, `SimplifyPolygon(s)`, Minkowski, PolyTree walks). The
@@ -19,6 +19,7 @@
 //! whose order for equal keys is fixed.
 
 mod clipper_base;
+mod contribution;
 mod engine;
 mod horizontals;
 mod intersections;

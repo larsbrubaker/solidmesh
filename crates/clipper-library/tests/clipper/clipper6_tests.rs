@@ -158,3 +158,27 @@ fn rust_only_open_line_is_clipped_by_a_square() {
     xs.sort();
     assert_eq!(xs, vec![0, 10]);
 }
+
+#[test]
+fn difference_respects_each_operands_own_signed_fill_rule() {
+    let mut hole = square(2, 2, 6);
+    hole.reverse();
+    for (subject_fill, clip_fill, expected) in [
+        (PolyFillType::Positive, PolyFillType::Negative, 64.0),
+        (PolyFillType::Positive, PolyFillType::Positive, 100.0),
+        (PolyFillType::Negative, PolyFillType::Negative, 0.0),
+    ] {
+        let mut c = Clipper::new();
+        c.add_paths(&[square(0, 0, 10)], PolyType::Subject, true)
+            .unwrap();
+        c.add_paths(std::slice::from_ref(&hole), PolyType::Clip, true)
+            .unwrap();
+        let mut solution = Paths::new();
+        c.execute(ClipType::Difference, &mut solution, subject_fill, clip_fill)
+            .unwrap();
+        assert_eq!(
+            solution.iter().map(|path| area(path)).sum::<f64>(),
+            expected
+        );
+    }
+}
