@@ -182,3 +182,26 @@ fn reverse_winding(f: &mut [Face])
     assert(before == after);
 }
 }
+
+// A concrete, deterministic key function discharges the generic callback
+// contract. In the mesh wrapper the three values come from f32::to_bits.
+use crate::weld;
+verus! {
+fn weld_colors(src: &[(u32,u32,u32)], input: &[Face], colors: &[u32], fallback: u32)
+    requires input.len() <= crate::adjacency::MAX_FACES,
+        forall|i:int| 0 <= i < input.len() ==> bounded(#[trigger] input@[i],src.len() as int),
+{
+    let f = |p:(u32,u32,u32)| -> (r:(u32,u32,u32))
+        ensures r == (weld::canonical32(p.0),weld::canonical32(p.1),weld::canonical32(p.2))
+    { (weld::key32(p.0),weld::key32(p.1),weld::key32(p.2)) };
+    assert(weld::deterministic(f));
+    let (v, out, ids) = weld::weld(src,input,f);
+    let mapped = weld::remap(colors,&ids,fallback);
+    assert(mapped.len() == out.len());
+    assert forall|i:int| 0 <= i < out.len() implies
+        valid(#[trigger] out@[i],v.len() as int)
+        && mapped@[i] == (if ids@[i] < colors.len() {colors@[ids@[i] as int]} else {fallback}) by {
+        assert(0 <= ids@[i] < input.len());
+    }
+}
+}

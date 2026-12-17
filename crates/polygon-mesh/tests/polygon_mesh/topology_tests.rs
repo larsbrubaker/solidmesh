@@ -223,3 +223,48 @@ fn winding_agrees_with_counted_walks_after_edits() {
         assert_eq!(m.is_closed_consistently_wound(), expected);
     }
 }
+
+#[test]
+fn welding_preserves_first_occurrences_and_the_surviving_colors() {
+    use solidmesh_math::Color;
+    let mut m = mesh(9, &[[0, 1, 2], [2, 3, 4], [5, 6, 7], [4, 1, 8]]);
+    let p = |x: f32| Vector3Float::new_f32(x, 0.0, 0.0);
+    m.vertices = vec![
+        p(-0.0),
+        p(0.0),
+        p(1.0),
+        p(f32::from_bits(0x7fc0_0001)),
+        p(f32::INFINITY),
+        p(f32::from_bits(0xffc0_0003)),
+        p(f32::NAN),
+        p(f32::NEG_INFINITY),
+        p(f32::from_bits(1)),
+    ];
+    let red = Color::rgba(255, 0, 0, 255);
+    let blue = Color::rgba(0, 0, 255, 255);
+    m.face_colors = Some(vec![blue, red, red, blue]);
+    m.clean_and_merge();
+    let bits: Vec<_> = m.vertices.iter().map(|v| v.x.to_bits()).collect();
+    assert_eq!(
+        bits,
+        [
+            0x8000_0000,
+            1.0f32.to_bits(),
+            0x7fc0_0001,
+            f32::INFINITY.to_bits(),
+            f32::NEG_INFINITY.to_bits(),
+            1
+        ]
+    );
+    assert_eq!(m.faces.to_int_array(), [1, 2, 3, 3, 0, 5]);
+    assert_eq!(m.face_colors, Some(vec![red, blue]));
+}
+
+#[test]
+fn missing_source_colors_stay_uncolored_after_removal() {
+    let mut m = mesh(4, &[[0, 0, 1], [0, 1, 2], [2, 3, 1]]);
+    let color = solidmesh_math::Color::rgba(10, 12, 14, 255);
+    m.face_colors = Some(vec![color, color]);
+    m.remove_degenerate_faces(0.0);
+    assert_eq!(m.face_colors, Some(vec![color, Mesh::UNCOLORED_FACE]));
+}

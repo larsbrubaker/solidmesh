@@ -212,8 +212,18 @@ reverse for every directed edge. The edit proofs show its answer stays the
 same under both compaction of in-range inputs and whole-mesh reversal,
 including when the original answer was false.
 
+The [welding code](crates/polygon-mesh/src/weld.rs) assigns a unique
+index per position key and retains exactly the triangles with three distinct
+keys, in source order. Its input must have in-range indices and a deterministic
+key function. Separate bit-level proofs cover 32- and 64-bit signed zero,
+infinities, NaNs and finite values. Extracting the coordinate bits, deciding
+when to weld, and installing the result are outside this proof. Welding
+can intentionally change connectivity. Face colors are remapped by source
+index, with the uncolored fallback for missing entries.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
-tuple sorting. They assume successful allocation. Geometric mesh repairs and Boolean operations are outside this proof.
+tuple sorting and hash table operations. They assume successful allocation.
+Geometric repair decisions and Boolean operations are outside this proof.
 
 ## License
 

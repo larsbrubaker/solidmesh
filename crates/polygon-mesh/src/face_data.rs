@@ -117,16 +117,11 @@ impl Mesh {
         sources: Option<(&FaceList, &[Vector3Float])>,
     ) {
         if let Some(old_colors) = &self.face_colors {
-            let new_colors = source_face_index_per_new_face
-                .iter()
-                .map(|&source| {
-                    if source >= 0 && (source as usize) < old_colors.len() {
-                        old_colors[source as usize]
-                    } else {
-                        Self::UNCOLORED_FACE
-                    }
-                })
-                .collect();
+            let new_colors = crate::weld::remap(
+                old_colors,
+                source_face_index_per_new_face,
+                Self::UNCOLORED_FACE,
+            );
             self.face_colors = Some(new_colors);
         }
 

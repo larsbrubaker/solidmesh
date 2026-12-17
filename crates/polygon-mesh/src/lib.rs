@@ -130,6 +130,7 @@ mod transformed_aabb_cache;
 pub(crate) mod vector3_list;
 #[doc(hidden)]
 pub mod vertex_sorters;
+mod weld;
 mod winding;
 
 pub use analysis_remesh::{

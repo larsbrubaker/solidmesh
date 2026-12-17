@@ -9,7 +9,6 @@
 //! caches and owners watch `changed_count`. The convex hull and transformed-bounds caches live
 //! in `processors::mesh_convex_hull` and `transformed_aabb_cache`; they key on `changed_count`.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::OnceLock;
@@ -69,25 +68,13 @@ fn image_long_hash(image: Option<&dyn TexturePixels>, hash: u64) -> u64 {
 /// A dictionary key under which 0.0 and -0.0 are alike and every NaN is alike, so welding
 /// treats equal positions as equal however they were computed.
 pub(crate) fn f32_key(value: f32) -> u32 {
-    if value == 0.0 {
-        0
-    } else if value.is_nan() {
-        f32::NAN.to_bits()
-    } else {
-        value.to_bits()
-    }
+    crate::weld::key32(value.to_bits())
 }
 
 /// A dictionary key under which 0.0 and -0.0 are alike and every NaN is alike (the f64 form
 /// of [`f32_key`]).
 pub(crate) fn f64_key(value: f64) -> u64 {
-    if value == 0.0 {
-        0
-    } else if value.is_nan() {
-        f64::NAN.to_bits()
-    } else {
-        value.to_bits()
-    }
+    crate::weld::key64(value.to_bits())
 }
 
 impl Mesh {
@@ -215,34 +202,17 @@ impl Mesh {
             return;
         }
 
-        let mut new_vertices: Vec<Vector3Float> = Vec::new();
-        let mut new_faces = FaceList::new();
-        let mut source_face_index: Vec<i32> = Vec::with_capacity(self.faces.len());
-        let mut position_to_index: HashMap<(u32, u32, u32), i32> = HashMap::new();
-        let mut get_index = |position: Vector3Float, new_vertices: &mut Vec<Vector3Float>| {
-            let key = (
-                f32_key(position.x),
-                f32_key(position.y),
-                f32_key(position.z),
-            );
-            *position_to_index.entry(key).or_insert_with(|| {
-                new_vertices.push(position);
-                new_vertices.len() as i32 - 1
-            })
-        };
-
-        for (face_idx, face) in self.faces.iter().enumerate() {
-            let iv0 = get_index(self.vertices[face.v0 as usize], &mut new_vertices);
-            let iv1 = get_index(self.vertices[face.v1 as usize], &mut new_vertices);
-            let iv2 = get_index(self.vertices[face.v2 as usize], &mut new_vertices);
-            if iv0 != iv1 && iv1 != iv2 && iv2 != iv0 {
-                new_faces.add(iv0, iv1, iv2, &new_vertices);
-                source_face_index.push(face_idx as i32);
-            }
-        }
+        // The graph check above has already bounded the three corners per face.
+        let (new_vertices, mut new_faces, source_face_index) =
+            crate::weld::weld(&self.vertices, &self.faces, |p| {
+                (f32_key(p.x), f32_key(p.y), f32_key(p.z))
+            });
 
         if self.faces.len() != new_faces.len() || self.vertices.len() != new_vertices.len() {
-            self.faces = new_faces;
+            for face in &mut new_faces {
+                face.calculate_normal(&new_vertices);
+            }
+            self.faces = new_faces.into();
             self.vertices = new_vertices;
 
             // The welding only moves vertices onto each other, so the faces that survive keep
