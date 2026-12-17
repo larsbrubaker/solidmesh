@@ -327,3 +327,145 @@ impl UnionFind {
         union(self, a, b);
     }
 }
+
+// Number roots in original vertex order, then replace the non-root
+// entries by their representative's number. The result is a direct map
+// from each original vertex to the averaged vertex that replaces it.
+#[cfg(verus_keep_ghost)]
+verus! {
+spec fn numbered(l:Seq<usize>,ids:Seq<i32>,n:int)->bool {
+    &&& 0<=n<=ids.len()<=l.len()
+    &&& forall|i:int| 0<=i<ids.len() && l[i]==i ==> 0<=(#[trigger] ids[i])<n
+    &&& forall|i:int,j:int| #![trigger ids[i],ids[j]]
+        0<=i<j<ids.len() && l[i]==i && l[j]==j ==> ids[i]<ids[j]
+    &&& forall|k:int| 0<=k<n ==> #[trigger] root_id(l,ids,k)
+}
+spec fn root_id(l:Seq<usize>,ids:Seq<i32>,k:int)->bool {
+    exists|i:int| 0<=i<ids.len() && l[i]==i && #[trigger] ids[i]==k
+}
+spec fn mapped(l:Seq<usize>,m:Seq<i32>,n:int,j:int)->bool {
+    forall|k:int| 0<=k<j ==> 0<=(#[trigger] m[k])<n && l[k]<m.len() && l[l[k] as int]==l[k] && m[k]==m[l[k] as int]
+}
+
+proof fn assign(l:Seq<usize>,m:Seq<i32>,n:int,j:int,r:int)
+    requires numbered(l,m,n), mapped(l,m,n,j), 0<=j<m.len(), 0<=r<m.len(), l[j]==r, l[r]==r,
+    ensures numbered(l,m.update(j,m[r]),n), mapped(l,m.update(j,m[r]),n,j+1)
+{
+    let t=m.update(j,m[r]);
+    assert forall|i:int| 0<=i<m.len() && l[i]==i implies #[trigger] t[i]==m[i] by {}
+    assert forall|k:int| 0<=k<n implies #[trigger] root_id(l,t,k) by {
+        assert(root_id(l,m,k));
+        let i=choose|i:int| 0<=i<m.len() && l[i]==i && #[trigger] m[i]==k;
+        assert(t[i]==k);
+    }
+    assert forall|k:int| 0<=k<=j implies 0<=(#[trigger] t[k])<n && l[k]<m.len() && l[l[k] as int]==l[k] && t[k]==t[l[k] as int] by {
+        if k<j { assert(m[k]==m[l[k] as int]); }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(result =>
+    requires valid(*old(u)), old(u).parent@.len()<=i32::MAX,
+    ensures result.0@.len()==old(u).parent@.len(),
+        forall|l:Seq<usize>| #[trigger] represents(*old(u),l) ==> (
+            numbered(l,result.0@,result.1 as int) &&
+            forall|i:int| 0<=i<l.len() ==> 0<=(#[trigger] result.0@[i])<result.1
+                && result.0@[i]==result.0@[l[i] as int]),
+))]
+fn number(u: &mut UnionFind) -> (Vec<i32>, usize) {
+    let len = u.parent.len();
+    assert!(len <= i32::MAX as usize);
+    let mut ids = Vec::with_capacity(len);
+    let mut n = 0usize;
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost,verus_spec(
+        invariant *u==*old(u),valid(*u), u.parent@.len()==len<=i32::MAX, ids@.len()==i<=len, n<=i,
+            forall|l:Seq<usize>| #[trigger] represents(*u,l) ==> numbered(l,ids@,n as int),
+        decreases len-i
+    ))]
+    while i < len {
+        let root = u.parent[i] == i;
+        let id = if root { n as i32 } else { -1 };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let t=ids@.push(id);
+            assert forall|l:Seq<usize>| #[trigger] represents(*u,l) implies
+                numbered(l,t,n+(if root {1int} else {0int})) by {
+                reveal(at);
+                assert(at(*u,l,i as int));
+                assert(at(*u,l,l[i as int] as int));
+                assert(root==(l[i as int]==i));
+                assert forall|k:int| 0<=k<n implies #[trigger] root_id(l,t,k) by {
+                    assert(root_id(l,ids@,k));
+                    let j=choose|j:int| 0<=j<ids.len() && l[j]==j && #[trigger] ids@[j]==k;
+                    assert(t[j]==k);
+                }
+                if root {assert(t[i as int]==n);}
+            }
+        }
+        ids.push(id);
+        if root {
+            n += 1;
+        }
+        i += 1;
+    }
+    let mut j = 0;
+    #[cfg_attr(verus_keep_ghost,verus_spec(
+        invariant valid(*u), u.parent@.len()==len<=i32::MAX, ids@.len()==len, j<=len,
+            forall|l:Seq<usize>| #[trigger] represents(*old(u),l) ==> represents(*u,l) && numbered(l,ids@,n as int)
+                && mapped(l,ids@,n as int,j as int),
+        decreases len-j
+    ))]
+    while j < len {
+        let root = find(u, j);
+        let id = ids[root];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let t=ids@.update(j as int,id);
+            assert forall|l:Seq<usize>| #[trigger] represents(*old(u),l) implies numbered(l,t,n as int)
+                && mapped(l,t,n as int,j+1) by {
+                assert(represents(*u,l));
+                assert(l[j as int]==root);
+                along(*u,l,root as int);
+                assert(l[root as int]==root);
+                assign(l,ids@,n as int,j as int,root as int);
+            }
+        }
+        ids[j] = id;
+        j += 1;
+    }
+    (ids, n)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// Numbering introduces no additional welds and never splits a group.
+// Every output ID is occupied, so each average has a nonzero divisor.
+fn check_numbering(u:&mut UnionFind,a:usize,b:usize)
+    requires valid(*old(u)), old(u).parent@.len()<=i32::MAX,
+        a<old(u).parent@.len(), b<old(u).parent@.len(),
+{
+    let ghost l=choose|l:Seq<usize>| #[trigger] represents(*u,l);
+    let (ids,n)=number(u);
+    let ghost x=l[a as int] as int;
+    let ghost y=l[b as int] as int;
+    reveal(at);
+    assert(at(*old(u),l,a as int));
+    assert(at(*old(u),l,b as int));
+    assert(at(*old(u),l,x));
+    assert(at(*old(u),l,y));
+    assert(l[x]==x && l[y]==y);
+    assert((ids@[a as int]==ids@[b as int])==(x==y));
+    assert forall|k:int| 0<=k<n implies #[trigger] ids@.contains(k as i32) by {
+        assert(root_id(l,ids@,k));
+        let i=choose|i:int| 0<=i<ids.len() && l[i]==i && #[trigger] ids@[i]==k;
+    }
+}
+}
+
+impl UnionFind {
+    pub(crate) fn into_vertex_ids(mut self) -> (Vec<i32>, usize) {
+        number(&mut self)
+    }
+}

@@ -14,6 +14,8 @@ mod edits;
 mod incidence;
 #[path = "../crates/polygon-mesh/src/kernel_indices.rs"]
 mod kernel_indices;
+#[path = "../crates/polygon-mesh/src/merge_faces.rs"]
+mod merge_faces;
 #[path = "../crates/polygon-mesh/src/merge_pass.rs"]
 mod merge_pass;
 #[path = "../crates/polygon-mesh/src/strict.rs"]

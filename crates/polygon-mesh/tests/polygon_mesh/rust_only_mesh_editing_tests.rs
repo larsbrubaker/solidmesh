@@ -226,3 +226,25 @@ fn rust_only_vertex_sorters_order_and_find() {
     let near = Vector3::new(0.224374, 0.805696, 0.383724);
     assert!(VertexDistanceFromPointSorter.compare(near, Vector3::new(10.0, 0.0, 0.0)) < 0);
 }
+
+#[test]
+fn merge_vertices_follows_bridges_between_already_joined_vertices() {
+    // The middle pair connects the two end pairs even when both middle
+    // vertices have been joined before their own boxes are searched.
+    for order in [[0., 1., 3., 2.], [3., 2., 0., 1.], [0., 1., 2., 3.]] {
+        let mut mesh = Mesh::new();
+        for x in order {
+            mesh.vertices.push(Vector3Float::new(x, 0., 0.));
+        }
+        mesh.vertices.push(Vector3Float::new(0., 10., 0.));
+        mesh.vertices.push(Vector3Float::new(0., 0., 10.));
+        mesh.faces.add(0, 2, 4, &mesh.vertices);
+        mesh.faces.add(1, 4, 5, &mesh.vertices);
+        mesh.merge_vertices(1.01, 0.001, None);
+        assert_eq!(mesh.vertices.len(), 3, "{order:?}");
+        assert_eq!(mesh.vertices[0], Vector3Float::new(1.5, 0., 0.));
+        assert_eq!(mesh.faces.len(), 1);
+        let f = mesh.faces[0];
+        assert_eq!([f.v0, f.v1, f.v2], [0, 1, 2]);
+    }
+}

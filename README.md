@@ -243,8 +243,11 @@ track each original vertex's representative and each root's exact population.
 Both parent walks terminate because stored sizes strictly increase on every
 non-root edge. Compression preserves membership. Union changes only the
 two named sets, keeps the larger root (first on ties), and cannot overflow
-the population count. Choosing which nearby vertices to join remains a
-geometric decision.
+the population count. Numbering gives one dense ID per root in root order.
+[Distance welding](crates/polygon-mesh/src/merge_faces.rs) maps the corners
+through these IDs and preserves the source ID of each surviving triangle.
+The proofs assume a deterministic area test and in-range input corners.
+Box queries, averaging and normal calculation are tested separately.
 
 [Polygon fans and index lists](crates/polygon-mesh/src/triangles.rs)
 preserve corner order. Explicit polygons retain the first occurrence of

@@ -5,8 +5,6 @@
 //! `Mesh::remap_face_data` (`face_data.rs`) so face colors and textures follow the faces; cut
 //! pieces get their UVs interpolated from the face they were cut out of.
 
-use std::collections::HashMap;
-
 use solidmesh_math::bvh::{BvhTree, BvhTreeItemData, TradeOffBvhConstructor};
 use solidmesh_math::ieee_math::{max_f64, min_f64};
 use solidmesh_math::{AxisAlignedBoundingBox, Plane, Vector3, Vector3Float};
@@ -24,6 +22,7 @@ impl Mesh {
     /// A BVH over the vertex indices, each a .001 box around its vertex; `None` for a mesh
     /// with no vertices.
     pub fn get_vertex_bvh_tree(&self) -> Option<BvhTree<i32>> {
+        assert!(self.vertices.len() <= i32::MAX as usize);
         let tiny_distance = Vector3Float::new(0.001, 0.001, 0.001);
         let items: Vec<BvhTreeItemData<i32>> = self
             .vertices
@@ -69,8 +68,10 @@ impl Mesh {
 
         // First pass: Find all vertices that should be merged
         for i in 0..vertex_count {
-            // Skip if this vertex is already merged into another group
-            if uf.find(i) != i {
+            // A joined vertex can bridge two groups. Only a coincident
+            // earlier root has already searched the very same box.
+            let root = uf.find(i);
+            if root < i && self.vertices[root] == self.vertices[i] {
                 continue;
             }
 
@@ -93,58 +94,39 @@ impl Mesh {
             }
         }
 
-        // Accumulate positions for each representative
-        let mut x_sum = vec![0.0f64; vertex_count];
-        let mut y_sum = vec![0.0f64; vertex_count];
-        let mut z_sum = vec![0.0f64; vertex_count];
-        let mut count = vec![0i32; vertex_count];
-        for i in 0..vertex_count {
-            let rep = uf.find(i);
-            let vertex = self.vertices[i];
-            x_sum[rep] += f64::from(vertex.x);
-            y_sum[rep] += f64::from(vertex.y);
-            z_sum[rep] += f64::from(vertex.z);
-            count[rep] += 1;
+        // Dense group IDs are assigned in root order. Accumulate in
+        // input order so averaging retains its floating-point bit pattern.
+        let (ids, groups) = uf.into_vertex_ids();
+        let mut sums = vec![([0.0f64; 3], 0i32); groups];
+        for (&id, vertex) in ids.iter().zip(&self.vertices) {
+            let (sum, count) = &mut sums[id as usize];
+            sum[0] += f64::from(vertex.x);
+            sum[1] += f64::from(vertex.y);
+            sum[2] += f64::from(vertex.z);
+            *count += 1;
         }
+        let new_vertices: Vec<_> = sums
+            .into_iter()
+            .map(|([x, y, z], count)| {
+                let c = f64::from(count);
+                Vector3Float::new_f32((x / c) as f32, (y / c) as f32, (z / c) as f32)
+            })
+            .collect();
 
-        // Create new vertices for each representative
-        let mut rep_to_new_index: HashMap<usize, i32> = HashMap::new();
-        let mut new_vertices: Vec<Vector3Float> = Vec::new();
-        for i in 0..vertex_count {
-            if count[i] > 0 {
-                rep_to_new_index.insert(i, new_vertices.len() as i32);
-                let c = f64::from(count[i]);
-                new_vertices.push(Vector3Float::new_f32(
-                    (x_sum[i] / c) as f32,
-                    (y_sum[i] / c) as f32,
-                    (z_sum[i] / c) as f32,
-                ));
-            }
-        }
-
-        // Create new faces, skipping degenerate ones
-        let mut new_faces = FaceList::new();
-        let mut source_face_index: Vec<i32> = Vec::with_capacity(self.faces.len());
-        for face_idx in 0..self.faces.len() {
-            let face = self.faces[face_idx];
-            let new_v0 = rep_to_new_index[&uf.find(face.v0 as usize)];
-            let new_v1 = rep_to_new_index[&uf.find(face.v1 as usize)];
-            let new_v2 = rep_to_new_index[&uf.find(face.v2 as usize)];
-
-            if new_v0 != new_v1 && new_v1 != new_v2 && new_v2 != new_v0 {
-                let area = new_vertices[new_v0 as usize]
-                    .get_area(new_vertices[new_v1 as usize], new_vertices[new_v2 as usize]);
-                if f64::from(area) >= min_face_area {
-                    new_faces.add(new_v0, new_v1, new_v2, &new_vertices);
-                    source_face_index.push(face_idx as i32);
-                }
-            }
-        }
+        let (mut new_faces, source_face_index) =
+            crate::merge_faces::filter(&self.faces, &ids, |a, b, c| {
+                let area = new_vertices[a as usize]
+                    .get_area(new_vertices[b as usize], new_vertices[c as usize]);
+                f64::from(area) >= min_face_area
+            });
 
         // Update the mesh if changes were made
         if self.faces.len() != new_faces.len() || self.vertices.len() != new_vertices.len() {
             self.vertices = new_vertices;
-            self.faces = new_faces;
+            for face in &mut new_faces {
+                face.calculate_normal(&self.vertices);
+            }
+            self.faces = new_faces.into();
 
             // Dropping the collapsed faces shifts every face after them down, so the colors
             // and textures have to follow.
