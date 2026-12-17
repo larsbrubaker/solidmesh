@@ -10,6 +10,7 @@
 //! the one `create` builds, however the work is cut up.
 
 use crate::adjacency::{self, MeshEdgeGraph, Slot};
+use crate::merge_pass::{begin, merge_some, MergePass};
 use crate::mesh::Mesh;
 
 /// The slots sorted in place as one run before the merges.
@@ -32,26 +33,6 @@ enum Stage {
     Walk { next_slot: usize },
     /// The graph is built and answered.
     Done,
-}
-
-/// One merge pass's position: the pair of runs starting at `start`, its left run read up to
-/// `left`, its right run up to `right`.
-struct MergePass {
-    width: usize,
-    start: usize,
-    left: usize,
-    right: usize,
-}
-
-impl MergePass {
-    fn new(width: usize) -> Self {
-        Self {
-            width,
-            start: 0,
-            left: 0,
-            right: width,
-        }
-    }
 }
 
 /// A mesh's [`MeshEdgeGraph`] being built a step at a time.
@@ -155,39 +136,7 @@ impl<'a> MeshEdgeGraphSteps<'a> {
         } else {
             self.scratch.clear();
             self.scratch.reserve(self.slots.len());
-            self.stage = Stage::Merge(MergePass::new(width));
+            self.stage = Stage::Merge(begin(width));
         }
     }
-}
-
-/// Merges up to `budget` slots of `pass` from `slots` onto the end of `scratch`, pair of runs by
-/// pair of runs, taking the left run's slot on a tie; answers how many it merged.
-fn merge_some(
-    slots: &[Slot],
-    scratch: &mut Vec<Slot>,
-    pass: &mut MergePass,
-    budget: usize,
-) -> usize {
-    let len = slots.len();
-    let mut merged = 0;
-    while merged < budget && pass.start < len {
-        let mid = (pass.start + pass.width).min(len);
-        let end = (pass.start + 2 * pass.width).min(len);
-        let take_left =
-            pass.left < mid && (pass.right >= end || slots[pass.left] <= slots[pass.right]);
-        if take_left {
-            scratch.push(slots[pass.left]);
-            pass.left += 1;
-        } else {
-            scratch.push(slots[pass.right]);
-            pass.right += 1;
-        }
-        merged += 1;
-        if pass.left >= mid && pass.right >= end {
-            pass.start = end;
-            pass.left = end;
-            pass.right = end + pass.width;
-        }
-    }
-    merged
 }

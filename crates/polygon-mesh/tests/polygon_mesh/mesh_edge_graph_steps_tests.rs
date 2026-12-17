@@ -108,3 +108,23 @@ fn unlimited_budget_can_finish_a_partial_row_walk() {
     }
     assert_eq!(steps.step(usize::MAX), Some(mesh.get_mesh_edge_graph()));
 }
+
+#[test]
+fn resume_merges_at_run_boundaries_with_duplicates_and_short_tails() {
+    for count in [255, 256, 257, 511, 512, 513, 1025] {
+        let mut mesh = sheet(513, 1);
+        mesh.faces.truncate(count);
+        // Repeat a vertex so two slots from the same face compare equal.
+        mesh.faces.add(0, 0, 1, &mesh.vertices);
+        let expected = mesh.get_mesh_edge_graph();
+        let mut steps = MeshEdgeGraphSteps::new(&mesh);
+        for _ in 0..count + 1 {
+            assert!(steps.step(0).is_none());
+        }
+        for _ in 0..(count + 1usize).div_ceil(256) + 1 {
+            assert!(steps.step(1).is_none());
+        }
+        assert_eq!(steps.step(usize::MAX), Some(expected));
+        assert_eq!(stepped_graph(&mesh, 0).0, mesh.get_mesh_edge_graph());
+    }
+}

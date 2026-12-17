@@ -181,8 +181,10 @@ as three floats and never inspected.
   two-occurrences check. Its signed 32-bit offsets support at most
   715,827,882 faces. Both constructors check the limit before allocating.
 * The incremental builder shares the checked slot, run sort, row and budget
-  operations. Tests compare its scheduler and merge passes with the batch
-  result. Those control paths are outside the proof.
+  operations. Verus checks that a resumable merge of sorted runs respects
+  its budget, preserves every slot with multiplicity and produces sorted
+  runs of twice the width, including a short tail. The final pass agrees
+  with batch sorting. Tests cover the outer stage scheduler.
 * The strict check sorts the three directed neighbor links contributed by
   each face. Verus checks the decision against the vertex-link predicate.
   The [coverage proof](verification/coverage.rs) establishes that the first
