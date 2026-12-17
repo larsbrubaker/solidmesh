@@ -1,0 +1,125 @@
+//! The strict vertex-link classifier alongside the older edge-count and
+//! winding checks. Only index topology matters, so every position can coincide.
+use solidmesh_math::Vector3Float;
+use solidmesh_mesh::{Mesh, MeshEdgeGraphSteps};
+use std::collections::BTreeMap;
+
+fn mesh(n: usize, faces: &[[i32; 3]]) -> Mesh {
+    let mut m = Mesh::new();
+    m.vertices.resize(n, Vector3Float::ZERO);
+    for &[a, b, c] in faces {
+        m.faces.add_with_normal(a, b, c, Vector3Float::ZERO);
+    }
+    m
+}
+
+fn shell(o: i32, a: i32, b: i32, c: i32) -> [[i32; 3]; 4] {
+    [[o, a, b], [o, c, a], [o, b, c], [a, c, b]]
+}
+
+#[test]
+fn a_shared_vertex_is_not_a_shared_edge() {
+    let first = shell(0, 1, 2, 3);
+    let mut faces = first.to_vec();
+    faces.extend(shell(0, 4, 5, 6));
+    let pinched = mesh(8, &faces);
+    assert!(pinched.is_manifold());
+    assert!(pinched.is_closed_consistently_wound());
+    assert!(!pinched.is_2_manifold());
+
+    let mut apart = first.to_vec();
+    apart.extend(shell(7, 4, 5, 6));
+    apart.reverse();
+    assert!(mesh(9, &apart).is_2_manifold());
+}
+
+#[test]
+fn winding_open_edges_repeated_corners_and_out_of_range_indices() {
+    assert!(Mesh::new().is_2_manifold());
+    let mut faces = shell(0, 1, 2, 3);
+    assert!(mesh(4, &faces).is_2_manifold());
+    assert!(!mesh(4, &faces[..3]).is_2_manifold());
+    faces[0].swap(0, 1);
+    let flipped = mesh(4, &faces);
+    assert!(flipped.is_manifold());
+    assert!(!flipped.is_closed_consistently_wound());
+    assert!(!flipped.is_2_manifold());
+
+    for bad in [0, 1, 4, -1, i32::MIN, i32::MAX] {
+        assert!(
+            !mesh(4, &shell(0, 1, 2, bad)).is_2_manifold(),
+            "index {bad}"
+        );
+    }
+}
+
+#[test]
+fn four_triangles_on_four_vertices_exhaustive() {
+    // A valid set needs all twelve directed edges exactly once. The only
+    // solutions are the two orientations of a tetrahedron in all 4! orders.
+    let choices = shell(0, 1, 2, 3);
+    let mut accepted = 0;
+    for code in 0usize..4096 {
+        let mut faces = [[0; 3]; 4];
+        let mut used = 0;
+        let mut same = true;
+        for (i, f) in faces.iter_mut().enumerate() {
+            let choice = (code >> (3 * i)) & 7;
+            used |= 1 << (choice & 3);
+            same &= choice & 4 == code & 4;
+            *f = choices[choice & 3];
+            if choice & 4 != 0 {
+                f.swap(0, 1);
+            }
+        }
+        let ok = mesh(4, &faces).is_2_manifold();
+        assert_eq!(ok, used == 15 && same, "input {code:o}");
+        accepted += usize::from(ok);
+    }
+    assert_eq!(accepted, 48);
+}
+
+#[test]
+fn high_valence_cycle_must_visit_every_neighbor() {
+    let n = 1021;
+    let mut faces = Vec::new();
+    for i in 0..n {
+        let a = 2 + (i * 37) % n;
+        let b = 2 + ((i + 1) * 37) % n;
+        faces.extend([[0, a, b], [1, b, a]]);
+    }
+    let m = mesh((n + 2) as usize, &faces);
+    assert!(m.is_2_manifold());
+    faces.push(faces[0]);
+    assert!(!mesh((n + 2) as usize, &faces).is_2_manifold());
+}
+
+#[test]
+fn both_builders_preserve_signed_endpoints_and_face_multiplicity() {
+    let faces = [
+        [i32::MIN, -1, i32::MAX],
+        [3, 3, 3],
+        [3, -1, 3],
+        [i32::MAX, -1, 3],
+    ];
+    let mut expected = BTreeMap::<_, Vec<i32>>::new();
+    for (i, &[a, b, c]) in faces.iter().enumerate() {
+        for (x, y) in [(a, b), (b, c), (c, a)] {
+            expected
+                .entry((x.min(y), x.max(y)))
+                .or_default()
+                .push(i as i32);
+        }
+    }
+    let m = mesh(0, &faces);
+    let graph = m.get_mesh_edge_graph();
+    assert_eq!(graph.edge_count() as usize, expected.len());
+    for e in 0..graph.edge_count() {
+        let pair = (graph.get_vertex0(e), graph.get_vertex1(e));
+        assert_eq!(graph.get_faces(e), expected.remove(&pair).unwrap());
+    }
+    assert!(expected.is_empty());
+    let mut steps = MeshEdgeGraphSteps::new(&m);
+    let stepped = (0..40).find_map(|_| steps.step(1)).unwrap();
+    assert_eq!(stepped, graph);
+}

@@ -203,7 +203,16 @@ impl Mesh {
     /// True when every edge has exactly two faces (vacuously true with no faces).
     pub fn is_manifold(&self) -> bool {
         let graph = self.get_mesh_edge_graph();
-        (0..graph.edge_count()).all(|e| graph.get_face_count(e) == 2)
+        crate::adjacency::two_per_edge(&graph)
+    }
+
+    /// Closed oriented triangle topology with one connected fan at every
+    /// used vertex. Rejects repeated or out-of-bounds indices, duplicate
+    /// directed edges, and shells sharing only a vertex index. Separate
+    /// shells, unused vertices and the empty mesh are allowed. Coordinates
+    /// and self-intersections are outside this combinatorial check.
+    pub fn is_2_manifold(&self) -> bool {
+        crate::strict::classify(&self.faces, self.vertices.len())
     }
 
     /// True when the faces close up into one consistently wound surface: every edge, on shared

@@ -99,6 +99,7 @@
 //! vectors (`p * M`). Long operations take a [`CancelToken`].
 #![forbid(unsafe_code)]
 
+mod adjacency;
 pub mod analysis_remesh;
 pub mod cancel;
 mod centroid_color_index;
@@ -122,6 +123,7 @@ pub mod processors;
 pub mod ray_tracer;
 pub mod sdf;
 pub mod solids;
+mod strict;
 mod t_junctions;
 mod transformed_aabb_cache;
 pub(crate) mod vector3_list;

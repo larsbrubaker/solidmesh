@@ -9,8 +9,8 @@
 //! compare equal are equal, so every sort of them gives the same sequence. The graph is therefore
 //! the one `create` builds, however the work is cut up.
 
+use crate::adjacency::{self, MeshEdgeGraph, Slot};
 use crate::mesh::Mesh;
-use crate::mesh_edge_graph::{edge_key, MeshEdgeGraph};
 
 /// The slots sorted in place as one run before the merges.
 const RUN_SLOTS: usize = 768;
@@ -19,8 +19,6 @@ const RUN_SLOTS: usize = 768;
 const RUN_SORT_WORK: usize = 10;
 /// The work of one face's three slots, in the unit [`MeshEdgeGraphSteps::step`] is budgeted in.
 const SLOTS_PER_FACE: usize = 3;
-
-type Slot = (u64, i32);
 
 /// Where the build is.
 enum Stage {
@@ -67,17 +65,18 @@ pub struct MeshEdgeGraphSteps<'a> {
 
 impl<'a> MeshEdgeGraphSteps<'a> {
     /// The build of `mesh`'s edge graph, not yet started.
+    ///
+    /// # Panics
+    /// If the three slots per face cannot be represented by signed 32-bit offsets.
     pub fn new(mesh: &'a Mesh) -> Self {
+        adjacency::check_size(mesh.faces.len());
         let slot_count = mesh.faces.len() * SLOTS_PER_FACE;
         Self {
             mesh,
             stage: Stage::Fill { next_face: 0 },
             slots: Vec::with_capacity(slot_count),
             scratch: Vec::new(),
-            graph: MeshEdgeGraph {
-                face_indices: Vec::with_capacity(slot_count),
-                ..MeshEdgeGraph::default()
-            },
+            graph: adjacency::empty_graph(slot_count),
         }
     }
 
@@ -93,13 +92,13 @@ impl<'a> MeshEdgeGraphSteps<'a> {
                 Stage::Done => return None,
                 Stage::Fill { next_face } => {
                     let start = *next_face;
-                    let end =
-                        (start + work_left.div_ceil(SLOTS_PER_FACE)).min(self.mesh.faces.len());
+                    let end = adjacency::budget_end(
+                        start,
+                        work_left.div_ceil(SLOTS_PER_FACE),
+                        self.mesh.faces.len(),
+                    );
                     for (face_index, face) in self.mesh.faces[start..end].iter().enumerate() {
-                        let face_index = (start + face_index) as i32;
-                        self.slots.push((edge_key(face.v0, face.v1), face_index));
-                        self.slots.push((edge_key(face.v1, face.v2), face_index));
-                        self.slots.push((edge_key(face.v2, face.v0), face_index));
+                        adjacency::add_face(&mut self.slots, face, start + face_index);
                     }
                     *next_face = end;
                     if end == self.mesh.faces.len() {
@@ -109,8 +108,8 @@ impl<'a> MeshEdgeGraphSteps<'a> {
                 }
                 Stage::SortRuns { next } => {
                     let start = *next;
-                    let end = (start + RUN_SLOTS).min(self.slots.len());
-                    self.slots[start..end].sort_unstable();
+                    let end = adjacency::budget_end(start, RUN_SLOTS, self.slots.len());
+                    adjacency::sort_slots(&mut self.slots[start..end]);
                     *next = end;
                     if end == self.slots.len() {
                         self.after_pass(RUN_SLOTS);
@@ -128,19 +127,13 @@ impl<'a> MeshEdgeGraphSteps<'a> {
                 }
                 Stage::Walk { next_slot } => {
                     let start = *next_slot;
-                    let end = (start + work_left).min(self.slots.len());
+                    let end = adjacency::budget_end(start, work_left, self.slots.len());
                     for slot in start..end {
-                        let key = self.slots[slot].0;
-                        if slot == 0 || key != self.slots[slot - 1].0 {
-                            self.graph.edge_vertex0.push((key >> 32) as i32);
-                            self.graph.edge_vertex1.push((key & 0xFFFF_FFFF) as i32);
-                            self.graph.face_starts.push(slot as i32);
-                        }
-                        self.graph.face_indices.push(self.slots[slot].1);
+                        adjacency::append_slot(&mut self.graph, &self.slots, slot);
                     }
                     *next_slot = end;
                     if end == self.slots.len() {
-                        self.graph.face_starts.push(self.slots.len() as i32);
+                        adjacency::finish(&mut self.graph, &self.slots);
                         self.stage = Stage::Done;
                         return Some(std::mem::take(&mut self.graph));
                     }

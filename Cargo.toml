@@ -51,6 +51,10 @@ readme = "README.md"
 # check it; clippy refuses a block without one (an `unsafe fn` without a `# Safety` section is
 # already refused by the default `missing_safety_doc`). Only these three lints differ from
 # clippy's defaults; `clippy.toml` holds the refused calls.
+# The pinned standalone verifier sets this only while checking proof annotations.
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }
+
 [workspace.lints.clippy]
 todo = "deny"
 unimplemented = "deny"

@@ -38,6 +38,15 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # The proof root loads production Rust files directly. It needs no sibling
+  # checkouts or Cargo dependencies, and keeps the ordinary toolchain pinned.
+  verus:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash verification/check.sh --install-toolchain
+
   test:
     name: test (${{ matrix.os }})
     timeout-minutes: 120

@@ -8,14 +8,7 @@ use std::ops::{Deref, DerefMut};
 
 use solidmesh_math::Vector3Float;
 
-/// One triangle: indices into the mesh's vertex list and the face normal.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Face {
-    pub normal: Vector3Float,
-    pub v0: i32,
-    pub v1: i32,
-    pub v2: i32,
-}
+pub use crate::adjacency::Face;
 
 impl Face {
     /// A face whose normal is computed from `vertices`.

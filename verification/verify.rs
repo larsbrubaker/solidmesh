@@ -1,0 +1,41 @@
+//! Standalone Verus root for the production triangle topology modules.
+//! Normals are uninterpreted by these algorithms. Use three f32 components
+//! for the external vector type without loading serde or geometry code.
+#![feature(proc_macro_hygiene)]
+extern crate self as solidmesh_math;
+pub type Vector3Float = [f32; 3];
+
+#[path = "../crates/polygon-mesh/src/adjacency.rs"]
+mod adjacency;
+mod coverage;
+mod incidence;
+#[path = "../crates/polygon-mesh/src/strict.rs"]
+mod strict;
+
+use adjacency::*;
+use vstd::prelude::*;
+verus! {
+fn graph_contract(faces: &[Face])
+    requires faces.len() <= MAX_FACES,
+{
+    let g = build(faces);
+    assert(graph_of(g, faces@));
+    let ok = two_per_edge(&g);
+    assert(ok == (forall|r: int| 0 <= r < g.edge_vertex0@.len() ==>
+        (#[trigger] g.face_starts@[r]) + 2 == g.face_starts@[r + 1]));
+}
+
+// Equality of the packed sort key is exactly undirected edge identity,
+// including signed indices passed to the adjacency-only queries.
+fn same_edge(a: i32, b: i32, c: i32, d: i32) {
+    let x = edge_key(a, b);
+    let y = edge_key(c, d);
+    assert((x == y) ==> ((a == c && b == d) || (a == d && b == c)));
+    if (a == c && b == d) || (a == d && b == c) {
+        assert(low(x) == low(y) && high(x) == high(y));
+        assert(x == y) by(bit_vector)
+            requires ((x >> 32) as i32) == ((y >> 32) as i32),
+                     ((x & 0xFFFF_FFFFu64) as i32) == ((y & 0xFFFF_FFFFu64) as i32);
+    }
+}
+}

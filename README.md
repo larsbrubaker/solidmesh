@@ -146,6 +146,53 @@ the bevel and holds each one's outcome (pass, known-failing with its reason, unp
 `scripts/sync_solidcore_cases.sh` brings those cases up to a newer solidcore commit and lists
 what changed.
 
+## Mesh topology and formal verification
+
+Use `Mesh::is_2_manifold()` when each used vertex must have a single connected
+fan of consistently oriented triangles. For example, two tetrahedra sharing
+only one vertex index pass the two older checks and fail this one.
+
+| Method | What it checks | Empty mesh |
+| --- | --- | --- |
+| `is_manifold()` | Exactly two face-edge occurrences per undirected edge | Pass |
+| `is_closed_consistently_wound()` | One traversal each way and distinct corners | Fail |
+| `is_2_manifold()` | In-bounds distinct corners and a single directed cycle of neighbors at every used vertex | Pass |
+
+These are index-based checks. Separate shells and unused vertices are fine.
+Coincident positions with different indices remain distinct. Self-intersections,
+triangle area and outward orientation require geometric checks.
+
+The `verus` CI job runs on pushes to main and pull requests to main. On Linux
+or macOS with rustup, run the same checks from the repository root.
+
+```bash
+bash verification/check.sh --install-toolchain  # first run
+bash verification/check.sh                      # subsequent runs
+```
+
+The script checks the pinned download's SHA-256 digest and runs Verus with
+`--no-cheating`. Ordinary Cargo builds have no verifier dependency. The
+[proof root](verification/verify.rs) reads the production [edge graph](crates/polygon-mesh/src/adjacency.rs)
+and [strict classifier](crates/polygon-mesh/src/strict.rs). Normals are modeled
+as three floats and never inspected.
+
+* The batch graph proof covers signed endpoint packing, three occurrences
+  per face, sorting, compressed face ranges, valid row queries and the
+  two-occurrences check. Its signed 32-bit offsets support at most
+  715,827,882 faces. Both constructors check the limit before allocating.
+* The incremental builder shares the checked slot, run sort, row and budget
+  operations. Tests compare its scheduler and merge passes with the batch
+  result. Those control paths are outside the proof.
+* The strict check sorts the three directed neighbor links contributed by
+  each face. Verus checks the decision against the vertex-link predicate.
+  The [coverage proof](verification/coverage.rs) establishes that the first
+  return at the full degree visits every link once and that every edge has
+  a unique opposite traversal.
+
+The proofs rely on Verus, its solver and standard-library contracts, including
+tuple sorting. They assume successful allocation. The separate winding check,
+mesh repairs and Boolean operations are outside this proof.
+
 ## License
 
 BSD-2-Clause ([LICENSE](LICENSE)). Third-party code the crates adapt is listed, by the crate

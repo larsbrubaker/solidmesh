@@ -97,3 +97,14 @@ fn a_big_mesh_s_edge_graph_spans_many_steps() {
     // Filling alone is 100,000 / 4,096 steps; the sort, merges and walk add more.
     assert!(count > 50, "the graph was built in {count} steps");
 }
+
+#[test]
+fn unlimited_budget_can_finish_a_partial_row_walk() {
+    let mesh = platonic_solids::create_tetrahedron(1.0);
+    let mut steps = MeshEdgeGraphSteps::new(&mesh);
+    // Four fills, one sort, then a partial walk with a nonzero cursor.
+    for _ in 0..6 {
+        assert!(steps.step(1).is_none());
+    }
+    assert_eq!(steps.step(usize::MAX), Some(mesh.get_mesh_edge_graph()));
+}

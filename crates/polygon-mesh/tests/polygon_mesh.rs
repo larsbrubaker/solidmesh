@@ -87,6 +87,8 @@ mod stl_sliver_tests;
 mod surface_deviation_tests;
 #[path = "polygon_mesh/test_picture.rs"]
 mod test_picture;
+#[path = "polygon_mesh/topology_tests.rs"]
+mod topology_tests;
 #[path = "polygon_mesh/transformed_bounds_exact_tests.rs"]
 mod transformed_bounds_exact_tests;
 #[path = "polygon_mesh/transformed_bounds_fold_tests.rs"]
