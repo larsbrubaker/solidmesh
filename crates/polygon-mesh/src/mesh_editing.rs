@@ -18,55 +18,7 @@ use crate::mesh::Mesh;
 /// A progress callback: the fraction done and a status message.
 pub type ProgressCallback<'a> = &'a mut dyn FnMut(f64, &str);
 
-/// Disjoint sets with path compression and union by size.
-#[derive(Debug, Clone)]
-pub struct UnionFind {
-    parent: Vec<usize>,
-    size: Vec<usize>,
-}
-
-impl UnionFind {
-    /// `n` singleton sets.
-    pub fn new(n: usize) -> Self {
-        UnionFind {
-            parent: (0..n).collect(),
-            size: vec![1; n],
-        }
-    }
-
-    /// The representative of `i`'s set.
-    pub fn find(&mut self, i: usize) -> usize {
-        // iterative path compression; same final parents as the recursive form
-        let mut root = i;
-        while self.parent[root] != root {
-            root = self.parent[root];
-        }
-        let mut node = i;
-        while self.parent[node] != root {
-            let next = self.parent[node];
-            self.parent[node] = root;
-            node = next;
-        }
-        root
-    }
-
-    /// Merges the sets of `a` and `b`; the larger set's root wins, `a`'s on a tie.
-    pub fn union(&mut self, a: usize, b: usize) {
-        let root_a = self.find(a);
-        let root_b = self.find(b);
-        if root_a == root_b {
-            return;
-        }
-
-        if self.size[root_a] < self.size[root_b] {
-            self.parent[root_a] = root_b;
-            self.size[root_b] += self.size[root_a];
-        } else {
-            self.parent[root_b] = root_a;
-            self.size[root_a] += self.size[root_b];
-        }
-    }
-}
+pub use crate::union_find::UnionFind;
 
 impl Mesh {
     /// A BVH over the vertex indices, each a .001 box around its vertex; `None` for a mesh

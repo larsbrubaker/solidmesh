@@ -128,6 +128,7 @@ mod strict;
 mod t_junctions;
 mod topology_edits;
 mod transformed_aabb_cache;
+mod union_find;
 pub(crate) mod vector3_list;
 #[doc(hidden)]
 pub mod vertex_sorters;

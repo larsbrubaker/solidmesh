@@ -228,6 +228,14 @@ Malformed geometry returns a kernel error. Invalid run ranges cannot wrap
 into another face's color or image. The proofs cover these index operations,
 leaving the kernel itself and the texture sampling code outside their scope.
 
+For [vertex grouping](crates/polygon-mesh/src/union_find.rs), the proofs
+track each original vertex's representative and each root's exact population.
+Both parent walks terminate because stored sizes strictly increase on every
+non-root edge. Compression preserves membership. Union changes only the
+two named sets, keeps the larger root (first on ties), and cannot overflow
+the population count. Choosing which nearby vertices to join remains a
+geometric decision.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
 tuple sorting and hash table operations. They assume successful allocation.
 Geometric repair decisions and Boolean operations are outside this proof.

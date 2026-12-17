@@ -268,3 +268,47 @@ fn missing_source_colors_stay_uncolored_after_removal() {
     m.remove_degenerate_faces(0.0);
     assert_eq!(m.face_colors, Some(vec![color, Mesh::UNCOLORED_FACE]));
 }
+
+#[test]
+fn vertex_groups_match_component_relabeling_after_every_join() {
+    use solidmesh_mesh::UnionFind;
+    for n in 1..=32 {
+        let mut groups = UnionFind::new(n);
+        let mut expected: Vec<_> = (0..n).collect();
+        let mut state = n as u32;
+        for _ in 0..4 * n {
+            let mut pick = || {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                (state >> 8) as usize % n
+            };
+            let (a, b) = (pick(), pick());
+            let (x, y) = (expected[a], expected[b]);
+            let size = |r| expected.iter().filter(|&&id| id == r).count();
+            let winner = if size(x) < size(y) { y } else { x };
+            groups.union(a, b);
+            for (i, label) in expected.iter_mut().enumerate() {
+                if *label == x || *label == y {
+                    *label = winner;
+                }
+                assert_eq!(groups.find(i), *label);
+            }
+        }
+    }
+}
+
+#[test]
+fn balanced_vertex_groups_compress_deep_chains_without_changing_roots() {
+    use solidmesh_mesh::UnionFind;
+    let mut groups = UnionFind::new(4096);
+    for power in 0..12 {
+        let stride = 1 << power;
+        for i in (0..4096).step_by(2 * stride) {
+            groups.union(i + stride, i);
+        }
+    }
+    for _ in 0..2 {
+        for i in 0..4096 {
+            assert_eq!(groups.find(i), 4095);
+        }
+    }
+}
