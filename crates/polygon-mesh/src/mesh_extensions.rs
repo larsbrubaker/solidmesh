@@ -7,12 +7,12 @@
 //! and removing textures, the max-plane projection, and the single-face projection
 //! `place_texture_on_face_projected`) are in `face_data.rs`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use solidmesh_math::Color;
 use solidmesh_math::{AxisAlignedBoundingBox, Plane, Vector3, Vector3Float};
 
-use crate::face::{Face, FaceList};
+use crate::face::Face;
 use crate::mesh::Mesh;
 use crate::mesh_edge_graph::{MeshEdge, MeshEdgeGraph, VertexFaceList};
 
@@ -241,58 +241,43 @@ impl Mesh {
 
     /// Drops the vertices no face uses and renumbers the faces (normals recomputed).
     pub fn remove_unused_vertices(&mut self) {
-        let mut used_vertices = HashSet::new();
-        for face in self.faces.iter() {
-            used_vertices.insert(face.v0);
-            used_vertices.insert(face.v1);
-            used_vertices.insert(face.v2);
+        assert!(
+            i32::try_from(self.vertices.len()).is_ok(),
+            "too many vertices for signed indices"
+        );
+        let (vertices, mut faces) = crate::topology_edits::compact(&self.faces, &self.vertices);
+        for face in &mut faces {
+            face.calculate_normal(&vertices);
         }
-
-        let mut new_vertices = Vec::new();
-        let mut old_to_new_index = vec![-1; self.vertices.len()];
-        for (i, &vertex) in self.vertices.iter().enumerate() {
-            if used_vertices.contains(&(i as i32)) {
-                old_to_new_index[i] = new_vertices.len() as i32;
-                new_vertices.push(vertex);
-            }
-        }
-
-        let mut new_faces = FaceList::new();
-        for face in self.faces.iter() {
-            new_faces.add(
-                old_to_new_index[face.v0 as usize],
-                old_to_new_index[face.v1 as usize],
-                old_to_new_index[face.v2 as usize],
-                &new_vertices,
-            );
-        }
-
-        self.vertices = new_vertices;
-        self.faces = new_faces;
+        self.vertices = vertices;
+        self.faces = faces.into();
         self.mark_as_changed();
     }
 
     /// Drops faces with a repeated vertex index or an area below `min_face_area` (compared in
     /// f32, against the face's f32 area).
     pub fn remove_degenerate_faces(&mut self, min_face_area: f64) {
-        let mut new_faces = FaceList::new();
-        let mut source_face_index: Vec<i32> = Vec::with_capacity(self.faces.len());
         let min_area_f = min_face_area as f32;
-
-        for (face_idx, face) in self.faces.iter().enumerate() {
-            if face.v0 != face.v1 && face.v1 != face.v2 && face.v2 != face.v0 {
+        let keep: Vec<bool> = self
+            .faces
+            .iter()
+            .map(|face| {
+                if face.v0 == face.v1 || face.v1 == face.v2 || face.v2 == face.v0 {
+                    return false;
+                }
                 let p0 = self.vertices[face.v0 as usize];
                 let p1 = self.vertices[face.v1 as usize];
                 let p2 = self.vertices[face.v2 as usize];
-                if p0.get_area(p1, p2) >= min_area_f {
-                    new_faces.add(face.v0, face.v1, face.v2, &self.vertices);
-                    source_face_index.push(face_idx as i32);
-                }
-            }
-        }
+                p0.get_area(p1, p2) >= min_area_f
+            })
+            .collect();
 
-        if self.faces.len() != new_faces.len() {
-            self.faces = new_faces;
+        if keep.contains(&false) {
+            let (mut faces, source_face_index) = crate::topology_edits::select(&self.faces, &keep);
+            for face in &mut faces {
+                face.calculate_normal(&self.vertices);
+            }
+            self.faces = faces.into();
             // the surviving faces keep their geometry, they just move down the list
             self.remap_face_data(&source_face_index, None);
             self.mark_as_changed();

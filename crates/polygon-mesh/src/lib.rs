@@ -125,6 +125,7 @@ pub mod sdf;
 pub mod solids;
 mod strict;
 mod t_junctions;
+mod topology_edits;
 mod transformed_aabb_cache;
 pub(crate) mod vector3_list;
 #[doc(hidden)]

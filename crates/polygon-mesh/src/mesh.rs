@@ -156,17 +156,24 @@ impl Mesh {
 
     /// Reverses the winding of every face.
     pub fn reverse_faces(&mut self) {
+        crate::topology_edits::reverse_all(&mut self.faces);
         for i in 0..self.faces.len() {
-            self.reverse_face(i, false);
+            self.reverse_face_attributes(i);
         }
         self.mark_as_changed();
     }
 
     /// Reverses the winding of one face (swaps v0 and v2) and negates its normal.
     pub fn reverse_face(&mut self, face_index: usize, mark_as_change: bool) {
-        let face = &mut self.faces[face_index];
-        std::mem::swap(&mut face.v0, &mut face.v2);
-        face.normal *= -1.0;
+        crate::topology_edits::reverse_indices(&mut self.faces[face_index]);
+        self.reverse_face_attributes(face_index);
+        if mark_as_change {
+            self.mark_as_changed();
+        }
+    }
+
+    fn reverse_face_attributes(&mut self, face_index: usize) {
+        self.faces[face_index].normal *= -1.0;
 
         // The UVs are per corner, so the winding flip has to take them along or the face's
         // texture comes out mirrored. Replaced rather than edited in place, because a
@@ -178,10 +185,6 @@ impl Mesh {
                 texture_data.uv1,
                 texture_data.uv0,
             );
-        }
-
-        if mark_as_change {
-            self.mark_as_changed();
         }
     }
 

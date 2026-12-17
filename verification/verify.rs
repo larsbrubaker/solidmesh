@@ -8,9 +8,12 @@ pub type Vector3Float = [f32; 3];
 #[path = "../crates/polygon-mesh/src/adjacency.rs"]
 mod adjacency;
 mod coverage;
+mod edits;
 mod incidence;
 #[path = "../crates/polygon-mesh/src/strict.rs"]
 mod strict;
+#[path = "../crates/polygon-mesh/src/topology_edits.rs"]
+mod topology_edits;
 
 use adjacency::*;
 use vstd::prelude::*;

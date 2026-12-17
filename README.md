@@ -189,6 +189,23 @@ as three floats and never inspected.
   return at the full degree visits every link once and that every edge has
   a unique opposite traversal.
 
+The [edit proofs](verification/edits.rs) check the production
+[selection, compaction and reversal code](crates/polygon-mesh/src/topology_edits.rs).
+
+* Given the keep mask from plane splitting or degenerate-face removal, every
+  surviving face appears exactly once, in order, with its original source ID.
+  Removing triangles can open a closed surface.
+* On in-range inputs, vertex compaction removes precisely the unused entries.
+  It preserves the position at every corner and whether any two corners
+  share an index, even when distinct vertices have identical positions.
+* Winding reversal reverses each directed neighbor link, preserves the
+  undirected edges, and restores all indices when applied twice.
+
+Selection uses signed 32-bit source IDs and compaction uses signed 32-bit
+vertex IDs. The wrappers reject counts above `i32::MAX` for those inputs.
+Area thresholds, plane intersections, normal calculation and texture
+interpolation remain outside these index proofs.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
 tuple sorting. They assume successful allocation. The separate winding check,
 mesh repairs and Boolean operations are outside this proof.

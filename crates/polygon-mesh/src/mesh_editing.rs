@@ -5,7 +5,7 @@
 //! `Mesh::remap_face_data` (`face_data.rs`) so face colors and textures follow the faces; cut
 //! pieces get their UVs interpolated from the face they were cut out of.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use solidmesh_math::bvh::{BvhTree, BvhTreeItemData, TradeOffBvhConstructor};
 use solidmesh_math::ieee_math::{max_f64, min_f64};
@@ -217,13 +217,10 @@ impl Mesh {
             false,
         ) {
             let vertex_count = self.vertices.len() as i32;
-            let source_faces = self.faces.clone();
-            let mut source_face_index: Vec<i32> =
-                Vec::with_capacity(self.faces.len() + new_faces.len());
-            source_face_index
-                .extend((0..self.faces.len() as i32).filter(|&i| i != face_index as i32));
-            // removing the face shifts everything after it down, and the pieces go on the end
-            self.faces.remove(face_index);
+            let mut keep = vec![true; self.faces.len()];
+            keep[face_index] = false;
+            let (kept, mut source_face_index) = crate::topology_edits::select(&self.faces, &keep);
+            let source_faces = std::mem::replace(&mut self.faces, kept.into());
             self.vertices.extend_from_slice(&new_vertices);
             for mut face in new_faces {
                 face.v0 += vertex_count;
@@ -260,12 +257,11 @@ impl Mesh {
     ) -> bool {
         let mut new_vertices: Vec<Vector3Float> = Vec::new();
         let mut new_faces: Vec<Face> = Vec::new();
-        let mut faces_to_remove: HashSet<usize> = HashSet::new();
+        let mut keep = vec![true; self.faces.len()];
         // which face each entry of new_faces was cut out of, so the per face data can follow
         let mut new_face_source: Vec<i32> = Vec::new();
 
-        for i in 0..self.faces.len() {
-            let face = self.faces[i];
+        for (i, &face) in self.faces.iter().enumerate() {
             let pieces_before = new_faces.len();
             if face.split(
                 &self.vertices,
@@ -277,7 +273,7 @@ impl Mesh {
                 discard_faces_on_negative_side,
             ) {
                 // record the face for removal
-                faces_to_remove.insert(i);
+                keep[i] = false;
                 new_face_source.extend(std::iter::repeat_n(
                     i as i32,
                     new_faces.len() - pieces_before,
@@ -285,15 +281,8 @@ impl Mesh {
             }
         }
 
-        let mut kept_faces = FaceList::new();
-        let mut source_face_index: Vec<i32> =
-            Vec::with_capacity(self.faces.len() + new_faces.len());
-        for (i, face) in self.faces.iter().enumerate() {
-            if !faces_to_remove.contains(&i) {
-                kept_faces.push(*face);
-                source_face_index.push(i as i32);
-            }
-        }
+        let (mut kept_faces, mut source_face_index) =
+            crate::topology_edits::select(&self.faces, &keep);
 
         let vertex_count = self.vertices.len() as i32;
         self.vertices.extend_from_slice(&new_vertices);
@@ -305,7 +294,7 @@ impl Mesh {
             source_face_index.push(new_face_source[i]);
         }
 
-        let source_faces = std::mem::replace(&mut self.faces, kept_faces);
+        let source_faces = std::mem::replace(&mut self.faces, kept_faces.into());
 
         // the added faces are pieces cut out of the faces they replaced, so their UVs get
         // interpolated

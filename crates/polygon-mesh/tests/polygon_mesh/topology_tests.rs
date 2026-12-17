@@ -123,3 +123,58 @@ fn both_builders_preserve_signed_endpoints_and_face_multiplicity() {
     let stepped = (0..40).find_map(|_| steps.step(1)).unwrap();
     assert_eq!(stepped, graph);
 }
+
+#[test]
+fn compaction_and_reversal_preserve_vertex_fans_even_at_coincident_positions() {
+    for apex in [1, 11] {
+        let mut f = shell(1, 3, 5, 7).to_vec();
+        f.extend(shell(apex, 9, 13, 15));
+        let mut m = mesh(18, &f);
+        let closed = apex != 1;
+        assert_eq!(m.is_2_manifold(), closed);
+        m.remove_unused_vertices();
+        assert_eq!(m.vertices.len(), if closed { 8 } else { 7 });
+        assert_eq!(m.is_2_manifold(), closed);
+        let original = m.faces.clone();
+        let graph = m.get_mesh_edge_graph();
+        m.reverse_faces();
+        assert_eq!(m.get_mesh_edge_graph(), graph);
+        assert_eq!(m.is_2_manifold(), closed);
+        m.reverse_faces();
+        assert_eq!(m.faces, original);
+        m.remove_unused_vertices();
+        assert_eq!(m.faces, original);
+    }
+}
+
+#[test]
+fn every_subset_keeps_winding_source_order_and_positions() {
+    let corners = shell(7, 1, 5, 3);
+    for mask in 0..16 {
+        let mut input = corners;
+        let mut expected = Vec::new();
+        for (i, triangle) in input.iter_mut().enumerate() {
+            if mask & (1 << i) == 0 {
+                triangle[1] = triangle[0];
+            } else {
+                expected.push(*triangle);
+            }
+        }
+        let mut m = mesh(9, &input);
+        for (i, v) in m.vertices.iter_mut().enumerate() {
+            *v = Vector3Float::new(i as f64, 0.0, 0.0);
+        }
+        m.remove_degenerate_faces(0.0);
+        assert_eq!(m.faces.to_int_array(), expected.as_flattened());
+        m.remove_unused_vertices();
+        assert_eq!(m.is_2_manifold(), mask == 0 || mask == 15);
+        let positions: Vec<_> = m
+            .faces
+            .to_int_array()
+            .into_iter()
+            .map(|i| m.vertices[i as usize].x as i32)
+            .collect();
+        assert_eq!(positions, expected.as_flattened());
+        assert!(m.vertices.windows(2).all(|pair| pair[0].x < pair[1].x));
+    }
+}
