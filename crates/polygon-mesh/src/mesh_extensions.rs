@@ -59,23 +59,26 @@ impl Face {
 impl Mesh {
     /// Appends `copy_from`'s vertices as they are and its faces with
     /// their normals, unwelded, with its face textures and colors at their new indices.
+    ///
+    /// # Panics
+    /// If a source corner is out of range or the combined counts exceed
+    /// signed 32-bit capacity. Neither mesh is modified on these errors.
     pub fn copy_faces(&mut self, copy_from: &Mesh) {
-        let v_start = self.vertices.len() as i32;
         let f_start = self.faces.len();
-        self.vertices.extend_from_slice(&copy_from.vertices);
-        for face in copy_from.faces.iter() {
-            self.faces.add_with_normal(
-                face.v0 + v_start,
-                face.v1 + v_start,
-                face.v2 + v_start,
-                face.normal,
-            );
+        assert!(
+            crate::append::append(
+                &mut self.vertices, &mut self.faces, &copy_from.vertices, &copy_from.faces,
+            ),
+            "copy_faces requires valid source corners and at most i32::MAX vertices and faces combined"
+        );
+        if !copy_from.vertices.is_empty() {
+            self.mark_as_changed();
         }
 
-        // the copied faces land at f_start and up, so their texture keys move with them
-        for (key, value) in &copy_from.face_textures {
-            self.face_textures
-                .insert(f_start as i32 + key, value.clone());
+        for (&key, value) in &copy_from.face_textures {
+            if let Some(id) = crate::append::texture(f_start, copy_from.faces.len(), key) {
+                self.face_textures.insert(id, value.clone());
+            }
         }
 
         let total_faces = f_start + copy_from.faces.len();

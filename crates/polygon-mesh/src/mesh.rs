@@ -421,6 +421,8 @@ impl Mesh {
     pub fn copy_all_faces(&mut self, mesh: &Mesh, matrix: Matrix4X4) {
         let f_start = self.faces.len();
 
+        let v_start = self.vertices.len();
+
         // create_face welds duplicate positions and then fans what is left, so a source face
         // does not reliably produce exactly one face here: a degenerate triangle produces none.
         // Record which source face actually produced each new face instead of assuming a flat
@@ -435,6 +437,11 @@ impl Mesh {
             for _ in before_create..self.faces.len() {
                 source_face_of_new_face.push(i);
             }
+        }
+
+        // Even a collapsed source triangle can contribute vertices to the bounds.
+        if self.vertices.len() != v_start {
+            self.mark_as_changed();
         }
 
         // The matrix only moves the vertices around, it does not change which corner is which,

@@ -259,3 +259,60 @@ fn rust_only_place_texture_on_coplanar_faces_spans_the_unit_square() {
     assert!(close(min.0, 0.0) && close(min.1, 0.0), "min {min:?}");
     assert!(close(max.0, 1.0) && close(max.1, 1.0), "max {max:?}");
 }
+
+#[test]
+fn append_preserves_disjoint_shells_and_refreshes_bounds() {
+    let mut dest = create_cube(2.0, 2.0, 2.0);
+    let old = dest.clone();
+    let before = dest.get_axis_aligned_bounding_box();
+    let mut source = create_cube(6.0, 6.0, 6.0);
+    source.face_textures.insert(2, unit_texture());
+    let base = dest.vertices.len() as i32;
+    let first = dest.faces.len();
+    dest.copy_faces(&source);
+    assert_eq!(&dest.faces[..first], &old.faces[..]);
+    for (i, face) in source.faces.iter().enumerate() {
+        let f = dest.faces[first + i];
+        assert_eq!(
+            (f.v0, f.v1, f.v2),
+            (base + face.v0, base + face.v1, base + face.v2)
+        );
+        assert_eq!(f.normal, face.normal);
+    }
+    assert!(dest.is_2_manifold());
+    assert!(dest.face_textures.contains_key(&(first as i32 + 2)));
+    assert!(dest.get_axis_aligned_bounding_box().max_xyz.x > before.max_xyz.x);
+    assert_ne!(dest.changed_count(), old.changed_count());
+}
+
+#[test]
+fn append_transformed_invalidates_cached_bounds_even_without_colors() {
+    let mut dest = create_cube(2.0, 2.0, 2.0);
+    let before = dest.get_axis_aligned_bounding_box();
+    dest.copy_all_faces(&create_cube(6.0, 6.0, 6.0), Matrix4X4::IDENTITY);
+    assert!(dest.get_axis_aligned_bounding_box().max_xyz.x > before.max_xyz.x);
+}
+
+#[test]
+fn append_cannot_rebase_a_negative_corner_onto_the_previous_mesh() {
+    let mut dest = create_cube(2.0, 2.0, 2.0);
+    let old = dest.clone();
+    let mut source = dest.clone();
+    source.faces[1].v2 = -1;
+    let result =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dest.copy_faces(&source)));
+    assert!(result.is_err());
+    assert_eq!(dest, old);
+}
+
+#[test]
+fn append_ignores_unassigned_texture_keys() {
+    let mut dest = create_cube(2.0, 2.0, 2.0);
+    let mut source = dest.clone();
+    source.face_textures.insert(-1, unit_texture());
+    source
+        .face_textures
+        .insert(source.faces.len() as i32, unit_texture());
+    dest.copy_faces(&source);
+    assert!(dest.face_textures.is_empty());
+}

@@ -216,6 +216,17 @@ vertex IDs. The wrappers reject counts above `i32::MAX` for those inputs.
 Area thresholds, plane intersections, normal calculation and texture
 interpolation remain outside these index proofs.
 
+[Appending meshes](crates/polygon-mesh/src/append.rs) with `copy_faces`
+keeps both vertex arrays in order, preserves the original faces and shifts
+each copied corner into a disjoint range. Out-of-range source corners and
+unrepresentable combined counts are rejected before mutation. Invalid
+texture keys cannot overwrite earlier faces. For an in-range destination,
+[the closure proof](verification/append_closed.rs) shows that two closed
+inputs stay closed, even at coincident positions. Either input can also
+have no faces, with the result closed unless both are empty. The transformed
+`copy_all_faces` path creates separate vertices per face and is outside
+this closure guarantee.
+
 The [winding check](crates/polygon-mesh/src/winding.rs) accepts exactly
 nonempty face lists with no self edges, no duplicate directed edges and a
 reverse for every directed edge. The edit proofs show its answer stays the

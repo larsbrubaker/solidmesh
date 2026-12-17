@@ -7,6 +7,9 @@ pub type Vector3Float = [f32; 3];
 
 #[path = "../crates/polygon-mesh/src/adjacency.rs"]
 mod adjacency;
+#[path = "../crates/polygon-mesh/src/append.rs"]
+mod append;
+mod append_closed;
 #[path = "../crates/polygon-mesh/src/components.rs"]
 mod components;
 #[path = "../crates/clipper-library/src/clipper6/contribution.rs"]
