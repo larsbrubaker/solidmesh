@@ -648,17 +648,11 @@ impl<'t> Reducer<'_, 't> {
         (self.base.mesh.triangle_count() as f64) <= LATE_START * self.target_count as f64
     }
 
-    /// The positions edge `eid` may collapse to, cheapest by its quadric first (ties in this
+    /// The positions edge `[a, b]` may collapse to, cheapest by its quadric first (ties in this
     /// order): the scored point `p`, the two ends and the midpoint, the last three projected
     /// onto the target with Maintain Surface. A pinned end or a textured mesh keeps the one
     /// position its rules chose.
-    fn collapse_candidates(
-        &self,
-        eid: i32,
-        [a, b]: [i32; 2],
-        p: [f64; 3],
-        fixed: bool,
-    ) -> Vec<[f64; 3]> {
+    fn collapse_candidates(&self, [a, b]: [i32; 2], p: [f64; 3], fixed: bool) -> Vec<[f64; 3]> {
         if fixed || self.face_data.is_some() || self.guard.as_ref().is_none_or(|g| !g.enabled) {
             return vec![p];
         }
@@ -675,7 +669,8 @@ impl<'t> Reducer<'_, 't> {
             ],
             _ => vec![p, va, vb, mid],
         };
-        let q = &self.edge_quadrics[eid as usize].q;
+        // `[a, b]` are the edge's ends in its own order (`collapse_edge` reads them).
+        let q = &self.edge_quadric([a, b]);
         let mut scored: Vec<(f64, usize, [f64; 3])> = all
             .into_iter()
             .enumerate()
@@ -696,7 +691,7 @@ impl<'t> Reducer<'_, 't> {
         p: [f64; 3],
         fixed: bool,
     ) -> Result<[f64; 3], ProcessResult> {
-        let candidates = self.collapse_candidates(eid, [a, b], p, fixed);
+        let candidates = self.collapse_candidates([a, b], p, fixed);
         let mut first_unflipped = None;
         for x in candidates {
             if self.base.collapse_creates_flip_or_invalid(a, b, x, t0, t1)

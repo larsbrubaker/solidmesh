@@ -248,14 +248,10 @@ impl Reducer<'_, '_> {
             return;
         }
         let [a, b] = self.base.mesh.get_edge_v(eid);
-        let q = QuadricError::sum(
-            &self.vert_quadrics[a as usize],
-            &self.vert_quadrics[b as usize],
-        );
+        let q = self.edge_quadric([a, b]);
         let (opt, err, uv) = self.score_edge(eid, &q, a, b);
         edge_errors[slot] = err as f32;
         self.edge_quadrics[slot] = QEdge {
-            q,
             collapse_pt: opt,
             err: err as f32,
         };

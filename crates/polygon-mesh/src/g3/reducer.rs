@@ -18,6 +18,15 @@
 //! [`crate::Mesh::reduced_to_triangle_count`], which the child module `reducer_mesh.rs` holds
 //! with the whole-mesh setup both entries share.
 //!
+//! An edge's record keeps its collapse point and error, not its quadric: the quadric is always
+//! the field-wise sum of its two ends' current quadrics, in the edge's own end order
+//! (`Reducer::edge_quadric`), so it is computed where it is read (the kept vertex's quadric
+//! after a collapse, the guard's candidate order). That holds because a vertex quadric changes
+//! only before the queue is scored (the vertex quadrics, the seam planes) or at a collapse's
+//! kept vertex, whose every edge - including those the collapse re-pointed from the removed
+//! vertex, the only edges whose ends change - is scored again at once (`update_neighbours`); no
+//! edge is created during a reduce, and an edge's stored quadric was only ever that sum.
+//!
 //! The arithmetic order is fixed, and the initial queue is filled from an introsort of the edge
 //! errors (`solidmesh_math::fixed_tie_sort`), whose order for tied errors is fixed too: the order
 //! ties are queued in decides which edges collapse, so Reduce gives the same mesh on every run.
@@ -96,10 +105,10 @@ pub(crate) enum ProcessResult {
     FailedNotAnEdge,
 }
 
-/// An edge's summed quadric and its collapse point.
+/// An edge's collapse point and its error, as last scored. Its quadric is not stored: it is
+/// always the sum of its two ends' quadrics ([`Reducer::edge_quadric`]), see the module header.
 #[derive(Debug, Clone, Copy, Default)]
 struct QEdge {
-    q: QuadricError,
     collapse_pt: [f64; 3],
     err: f32,
 }
@@ -264,9 +273,12 @@ impl<'a, 't> Reducer<'a, 't> {
             }
 
             let collapse_pt = self.edge_quadrics[eid as usize].collapse_pt;
+            // The ends before the collapse re-points the edges: the kept vertex takes the edge's
+            // quadric, the sum of theirs (neither changes during the collapse).
+            let ends = self.base.mesh.get_edge_v(eid);
             let (result, v_kept) = self.collapse_edge(eid, collapse_pt);
             if result == ProcessResult::OkCollapsed {
-                self.vert_quadrics[v_kept as usize] = self.edge_quadrics[eid as usize].q;
+                self.vert_quadrics[v_kept as usize] = self.edge_quadric(ends);
                 self.update_neighbours(v_kept);
             }
         }
@@ -419,6 +431,15 @@ impl<'a, 't> Reducer<'a, 't> {
         }
     }
 
+    /// The quadric of the edge with ends `[a, b]` (in the edge's own order): the sum of its
+    /// ends' quadrics, exactly as the edge was scored with.
+    fn edge_quadric(&self, [a, b]: [i32; 2]) -> QuadricError {
+        QuadricError::sum(
+            &self.vert_quadrics[a as usize],
+            &self.vert_quadrics[b as usize],
+        )
+    }
+
     /// Re-score every edge in `vid`'s one-ring.
     fn update_neighbours(&mut self, vid: i32) {
         let mut edges = std::mem::take(&mut self.edge_scratch);
@@ -426,13 +447,9 @@ impl<'a, 't> Reducer<'a, 't> {
         self.base.mesh.vtx_edges_into(vid, &mut edges);
         for &eid in &edges {
             let [a, b] = self.base.mesh.get_edge_v(eid);
-            let q = QuadricError::sum(
-                &self.vert_quadrics[a as usize],
-                &self.vert_quadrics[b as usize],
-            );
+            let q = self.edge_quadric([a, b]);
             let (opt, err, uv) = self.score_edge(eid, &q, a, b);
             self.edge_quadrics[eid as usize] = QEdge {
-                q,
                 collapse_pt: opt,
                 err: err as f32,
             };
