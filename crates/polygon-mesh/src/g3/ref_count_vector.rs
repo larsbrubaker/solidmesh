@@ -16,6 +16,16 @@ pub(crate) struct RefCountVector {
 }
 
 impl RefCountVector {
+    /// Room for `additional` more ids without growing past them.
+    pub(crate) fn reserve_exact(&mut self, additional: usize) {
+        self.ref_counts.reserve_exact(additional);
+    }
+
+    /// Gives back the room past the ids handed out.
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.ref_counts.shrink_to_fit();
+    }
+
     /// The number of live ids.
     pub(crate) fn count(&self) -> usize {
         self.used_count

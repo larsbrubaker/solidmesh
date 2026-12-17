@@ -30,7 +30,9 @@
 //! - before the result is read back (`to_mesh`) and before its faces' pictures are written.
 //!
 //! Each stop reports once, and the finished reduce reports 1 once more, so a caller (or a test)
-//! counts the stops by the reports. A cancelled reduce answers [`Cancelled`]; the input mesh is
+//! counts the stops by the reports. The pieces' work buffers (the triangles' plane quadrics, the
+//! queue's sorted errors) are freed as soon as their phase is done, as the synchronous reduce
+//! frees them, so the yielding reduce holds no more memory at its peak than that one. A cancelled reduce answers [`Cancelled`]; the input mesh is
 //! only ever read.
 
 use std::future::Future;
@@ -149,6 +151,9 @@ impl Reducer<'_, '_> {
         while !self.fill_vertex_quadrics(&mut quadrics, REDUCE_EDGES_PER_YIELD) {
             checkpoint(stops, from + (to - from) * quadrics.done()).await?;
         }
+        // The triangles' plane quadrics and areas are spent once each vertex has its sum: freed
+        // here, before the per-edge state is allocated, rather than when the reduce ends.
+        drop(quadrics);
         checkpoint(stops, to).await?;
         if self.face_data.is_some() {
             self.add_seam_planes();
@@ -160,6 +165,8 @@ impl Reducer<'_, '_> {
         while !self.fill_queue(&mut fill, REDUCE_EDGES_PER_YIELD) {
             checkpoint(stops, from + (QUEUE_DONE - from) * fill.done()).await?;
         }
+        // The sorted errors and order are spent once every edge is queued.
+        drop(fill);
         checkpoint(stops, QUEUE_DONE).await?;
 
         // Triangles removed over triangles to remove; a reduce the guard or the seams stop short

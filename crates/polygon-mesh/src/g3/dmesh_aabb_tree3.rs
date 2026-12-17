@@ -112,6 +112,9 @@ impl<'a> DMeshAABBTree3<'a> {
         };
         let (rootnode, _) = builder.split_tri_set_midpoint(0, count, 0);
 
+        // The split's working lists are spent: freed before the tables are joined.
+        drop(triangles);
+        drop(centers);
         let triangles_end = tris.index_list.len() as i32;
         let index_shift = triangles_end;
         let box_shift = tris.box_to_index.len() as i32;
@@ -119,6 +122,13 @@ impl<'a> DMeshAABBTree3<'a> {
         let mut box_centers = tris.box_centers;
         let mut box_extents = tris.box_extents;
         let mut index_list = tris.index_list;
+        // The node boxes and entries go after the triangle ones: reserved to the exact total,
+        // so the joined tables hold no doubling slack.
+        let node_boxes = nodes.box_to_index.len();
+        box_to_index.reserve_exact(node_boxes);
+        box_centers.reserve_exact(node_boxes);
+        box_extents.reserve_exact(node_boxes);
+        index_list.reserve_exact(nodes.index_list.len());
         for b in 0..nodes.box_to_index.len() {
             box_centers.push(nodes.box_centers[b]);
             box_extents.push(nodes.box_extents[b]);

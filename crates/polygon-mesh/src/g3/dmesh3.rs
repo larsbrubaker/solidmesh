@@ -1,7 +1,8 @@
 //! geometry3Sharp's `DMesh3`: the dynamic, edge-based triangle mesh the signed distance grids and
 //! the mesh repair (`mesh_auto_repair`) work on. This file holds the storage - vertices, triangles,
 //! edges, each behind a [`RefCountVector`] so freed ids are reused in a fixed order, and the
-//! per-vertex edge lists in a [`SmallListSet`] - with appending, the per-element getters, the
+//! per-vertex edge lists in a [`SmallListSet`] - built from a [`Mesh`] with each table reserved
+//! to its size (`DMesh3::with_capacity`), with appending, the per-element getters, the
 //! closed test, the compact copy, and the conversions to and from
 //! [`Mesh`]. The one-ring and boundary queries are in
 //! `dmesh3_queries`, the topology edits (remove, reverse, split, flip, collapse, merge, poke) in
@@ -454,16 +455,44 @@ impl DMesh3 {
     }
 }
 
+impl DMesh3 {
+    /// An empty mesh with room for `vertices` vertices and `triangles` triangles, and for the
+    /// edges of a closed mesh of that many triangles (three halves of them), so a mesh built
+    /// from a list of that size holds no doubling slack. A mesh with open edges has more edges
+    /// than that; [`DMesh3::fit_edge_tables`] gives back what growing past it left over.
+    pub(crate) fn with_capacity(vertices: usize, triangles: usize) -> DMesh3 {
+        let mut out = DMesh3::default();
+        let edges = triangles.saturating_mul(3).div_ceil(2);
+        out.vertices.reserve_exact(vertices);
+        out.vertices_refcount.reserve_exact(vertices);
+        out.vertex_edges.reserve_exact(vertices);
+        out.triangles.reserve_exact(triangles);
+        out.triangle_edges.reserve_exact(triangles);
+        out.triangles_refcount.reserve_exact(triangles);
+        out.edges.reserve_exact(edges);
+        out.edges_refcount.reserve_exact(edges);
+        out
+    }
+
+    /// Gives back the edge tables' room past their edges: a mesh with open edges outgrows the
+    /// closed-mesh reserve of [`DMesh3::with_capacity`] and the growth doubles.
+    pub(crate) fn fit_edge_tables(&mut self) {
+        self.edges.shrink_to_fit();
+        self.edges_refcount.shrink_to_fit();
+    }
+}
+
 impl Mesh {
     /// Every vertex, then every face in order (faces `DMesh3` refuses are dropped).
     pub(crate) fn to_dmesh3(&self) -> DMesh3 {
-        let mut out = DMesh3::default();
+        let mut out = DMesh3::with_capacity(self.vertices.len(), self.faces.len());
         for vertex in &self.vertices {
             out.append_vertex([vertex.x as f64, vertex.y as f64, vertex.z as f64]);
         }
         for face in self.faces.iter() {
             out.append_triangle(face.v0, face.v1, face.v2);
         }
+        out.fit_edge_tables();
         out
     }
 }

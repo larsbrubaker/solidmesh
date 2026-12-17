@@ -132,7 +132,7 @@ impl Mesh {
         if self.face_textures.is_empty() && self.face_colors.is_none() {
             return (self.to_dmesh3(), None);
         }
-        let mut out = DMesh3::default();
+        let mut out = DMesh3::with_capacity(self.vertices.len(), self.faces.len());
         for vertex in &self.vertices {
             out.append_vertex([vertex.x as f64, vertex.y as f64, vertex.z as f64]);
         }
@@ -190,6 +190,7 @@ impl Mesh {
             data.tri_uv[slot] = uv;
         }
         data.region_lambda = data.region_scales(&out);
+        out.fit_edge_tables();
         (out, Some(data))
     }
 }

@@ -55,6 +55,8 @@ mod reduce_accuracy_tests;
 mod reduce_async_tests;
 #[path = "polygon_mesh/reduce_face_data_tests.rs"]
 mod reduce_face_data_tests;
+#[path = "polygon_mesh/reduce_pinned_output_tests.rs"]
+mod reduce_pinned_output_tests;
 #[path = "polygon_mesh/reduce_seam_tests.rs"]
 mod reduce_seam_tests;
 #[path = "polygon_mesh/reduce_setup_stops_tests.rs"]

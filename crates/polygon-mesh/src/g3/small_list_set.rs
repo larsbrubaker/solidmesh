@@ -24,6 +24,11 @@ pub(crate) struct SmallListSet {
 }
 
 impl SmallListSet {
+    /// Room for `additional` more lists without growing past them.
+    pub(crate) fn reserve_exact(&mut self, additional: usize) {
+        self.lists.reserve_exact(additional);
+    }
+
     /// An empty list at `index`, clearing one already there.
     pub(crate) fn allocate_at(&mut self, index: i32) {
         let index = index as usize;

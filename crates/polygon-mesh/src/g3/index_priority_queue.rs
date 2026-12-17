@@ -31,8 +31,11 @@ pub(crate) struct IndexPriorityQueue {
 impl IndexPriorityQueue {
     /// Ids must be below `max_id`.
     pub(crate) fn new(max_id: i32) -> Self {
+        // Slot 0 is unused and an id is queued at most once, so `max_id + 1` slots hold every
+        // node: reserved up front rather than doubled as the inserts arrive.
+        let slots = if max_id > 0 { max_id as usize + 1 } else { 0 };
         Self {
-            nodes: Vec::new(),
+            nodes: Vec::with_capacity(slots),
             num_nodes: 0,
             id_to_index: vec![-1; max_id.max(0) as usize],
         }
