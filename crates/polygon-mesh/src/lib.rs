@@ -132,6 +132,7 @@ mod transformed_aabb_cache;
 mod triangles;
 mod union_find;
 pub(crate) mod vector3_list;
+mod vertex_rows;
 #[doc(hidden)]
 pub mod vertex_sorters;
 mod weld;

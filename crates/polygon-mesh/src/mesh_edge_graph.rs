@@ -71,26 +71,14 @@ impl MeshEdge {
     }
 }
 
-/// The faces that use one vertex.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct VertexFaceList {
-    faces: Vec<i32>,
-}
+pub use crate::vertex_rows::VertexFaceList;
 
 impl VertexFaceList {
-    /// The indices of all the faces that share this vertex.
-    pub fn faces(&self) -> &[i32] {
-        &self.faces
-    }
-
-    /// One list per vertex of `mesh`, each holding the faces that use it, in face order.
+    /// One list per vertex in face order, with one entry per corner.
+    ///
+    /// # Panics
+    /// If a vertex index is invalid or the face count exceeds i32::MAX.
     pub fn create_vertex_face_list(mesh: &Mesh) -> Vec<VertexFaceList> {
-        let mut mesh_vertex = vec![VertexFaceList::default(); mesh.vertices.len()];
-        for (i, face) in mesh.faces.iter().enumerate() {
-            mesh_vertex[face.v0 as usize].faces.push(i as i32);
-            mesh_vertex[face.v1 as usize].faces.push(i as i32);
-            mesh_vertex[face.v2 as usize].faces.push(i as i32);
-        }
-        mesh_vertex
+        crate::vertex_rows::build(&mesh.faces, mesh.vertices.len())
     }
 }

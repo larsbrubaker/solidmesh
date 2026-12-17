@@ -180,6 +180,9 @@ as three floats and never inspected.
   per face, sorting, compressed face ranges, valid row queries and the
   two-occurrences check. Its signed 32-bit offsets support at most
   715,827,882 faces. Both constructors check the limit before allocating.
+* The per-vertex face lists used by Ungroup and T-junction repair include
+  exactly the incident faces in source order, once per matching corner.
+  This requires valid vertex indices and at most i32::MAX faces.
 * The incremental builder shares the checked slot, run sort, row and budget
   operations. Verus checks that a resumable merge of sorted runs respects
   its budget, preserves every slot with multiplicity and produces sorted

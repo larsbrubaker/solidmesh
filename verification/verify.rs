@@ -22,6 +22,8 @@ mod topology_edits;
 mod triangles;
 #[path = "../crates/polygon-mesh/src/union_find.rs"]
 mod union_find;
+#[path = "../crates/polygon-mesh/src/vertex_rows.rs"]
+mod vertex_rows;
 #[path = "../crates/polygon-mesh/src/weld.rs"]
 mod weld;
 #[path = "../crates/polygon-mesh/src/winding.rs"]

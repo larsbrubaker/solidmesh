@@ -131,3 +131,19 @@ fn assert_adjacency_matches(expected: &Adjacency, actual: &Adjacency) {
         assert_eq!(actual.get(key), Some(faces), "edge {key:?}");
     }
 }
+
+#[test]
+fn vertex_face_lists_count_corners_in_order_and_include_unused_vertices() {
+    let mut mesh = platonic_solids::create_cube(1., 1., 1.);
+    mesh.faces.clear();
+    for [a, b, c] in [[2, 0, 2], [0, 0, 0], [2, 1, 0]] {
+        mesh.faces.add(a, b, c, &mesh.vertices);
+    }
+    let rows = mesh.get_vertex_face_lists();
+    assert_eq!(rows.len(), mesh.vertices.len());
+    assert_eq!(rows[0].faces(), &[0, 1, 1, 1, 2]);
+    assert_eq!(rows[1].faces(), &[2]);
+    assert_eq!(rows[2].faces(), &[0, 0, 2]);
+    assert!(rows[3..].iter().all(|r| r.faces().is_empty()));
+    assert!(Mesh::new().get_vertex_face_lists().is_empty());
+}
