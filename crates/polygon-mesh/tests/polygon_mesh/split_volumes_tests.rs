@@ -52,3 +52,51 @@ fn rust_only_split_volumes_reports_the_share_of_faces_walked() {
     assert_eq!(told[23], 23.0 / 24.0);
     assert!(told.windows(2).all(|pair| pair[0] < pair[1]));
 }
+
+#[test]
+fn ungroup_follows_vertex_ids_and_preserves_branch_discovery_order() {
+    use solidmesh_math::Vector3Float;
+    let mut mesh = Mesh::new();
+    for (x, y) in [
+        (0, 0),
+        (2, 0),
+        (0, 2),
+        (-2, 0),
+        (0, -2),
+        (3, 0),
+        (2, 1),
+        (-3, 0),
+        (-2, -1),
+        (4, 0),
+        (3, 1),
+        (0, 0),
+        (1, -1),
+        (2, -1),
+    ] {
+        mesh.vertices
+            .push(Vector3Float::new(f64::from(x), f64::from(y), 0.));
+    }
+    // Two chains touch face 0 at separate corners. Vertex 11 coincides
+    // with vertex 0 but its triangle belongs to a different component.
+    for [a, b, c] in [
+        [0, 1, 2],
+        [0, 3, 4],
+        [1, 5, 6],
+        [3, 7, 8],
+        [5, 9, 10],
+        [11, 12, 13],
+    ] {
+        mesh.faces.add(a, b, c, &mesh.vertices);
+    }
+    let volumes = split_volumes_into_meshes(&mesh, &CancelToken::new(), None).unwrap();
+    assert_eq!(volumes.len(), 2);
+    for (volume, order) in volumes.iter().zip([&[0usize, 1, 2, 4, 3][..], &[5][..]]) {
+        assert_eq!(volume.faces.len(), order.len());
+        for (face, &id) in volume.faces.iter().zip(order) {
+            let old = mesh.faces[id];
+            for (new, src) in [(face.v0, old.v0), (face.v1, old.v1), (face.v2, old.v2)] {
+                assert_eq!(volume.vertices[new as usize], mesh.vertices[src as usize]);
+            }
+        }
+    }
+}

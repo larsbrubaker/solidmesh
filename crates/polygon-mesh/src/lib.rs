@@ -103,6 +103,7 @@ mod adjacency;
 pub mod analysis_remesh;
 pub mod cancel;
 mod centroid_color_index;
+mod components;
 pub mod csg;
 pub mod data_converters_2d;
 pub mod dual_contouring;

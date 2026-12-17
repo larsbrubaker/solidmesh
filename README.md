@@ -183,6 +183,11 @@ as three floats and never inspected.
 * The per-vertex face lists used by Ungroup and T-junction repair include
   exactly the incident faces in source order, once per matching corner.
   This requires valid vertex indices and at most i32::MAX faces.
+* [Ungroup](crates/polygon-mesh/src/components.rs) walks one component at
+  a time. Verus proves termination, exact reachability through shared vertex
+  IDs, and one visit per face across the seed scan. Tests cover discovery
+  order, mesh reconstruction and cancellation. The geometric sliver filter
+  is outside the proof.
 * The incremental builder shares the checked slot, run sort, row and budget
   operations. Verus checks that a resumable merge of sorted runs respects
   its budget, preserves every slot with multiplicity and produces sorted

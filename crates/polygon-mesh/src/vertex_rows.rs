@@ -88,7 +88,7 @@ pub(crate) open spec fn incident(f:Face,v:int)->bool {
     f.v0==v || f.v1==v || f.v2==v
 }
 
-proof fn pushed(a:Seq<i32>,k:i32,i:i32)
+pub(crate) proof fn pushed(a:Seq<i32>,k:i32,i:i32)
     ensures a.push(k).contains(i)==(a.contains(i)||k==i)
 {
     let b=a.push(k);
@@ -104,7 +104,7 @@ proof fn pushed(a:Seq<i32>,k:i32,i:i32)
 }
 
 // A lookup gives both directions of incidence, including an empty row.
-proof fn membership(fs:Seq<Face>,v:int,n:int,i:i32)
+pub(crate) proof fn membership(fs:Seq<Face>,v:int,n:int,i:i32)
     requires 0<=n<=fs.len(), n<=i32::MAX,
     ensures row(fs,v,n).contains(i) == (0<=i<n && incident(fs[i as int],v)),
     decreases n

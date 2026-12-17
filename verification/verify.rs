@@ -7,6 +7,8 @@ pub type Vector3Float = [f32; 3];
 
 #[path = "../crates/polygon-mesh/src/adjacency.rs"]
 mod adjacency;
+#[path = "../crates/polygon-mesh/src/components.rs"]
+mod components;
 mod coverage;
 mod edits;
 mod incidence;
@@ -72,5 +74,42 @@ fn reject_alias(i:u64, count:usize)
 {
     let id = kernel_indices::decode(i,count);
     assert(id.is_none());
+}
+}
+
+verus! {
+// Exercise the same increasing seed scan as Ungroup. Every completed
+// component is disjoint from prior output, and none can be missed.
+fn partition(faces: &[Face], n:usize)
+    requires faces.len()<=i32::MAX, vertex_rows::valid(faces@,n as int)
+{
+    let rows=vertex_rows::build(faces,n);
+    let mut seen=std::collections::HashSet::<i32>::new();
+    let mut stack=Vec::new();
+    let mut ids=Vec::new();
+    let mut i=0usize;
+    while i<faces.len()
+        invariant components::index(faces@,rows@), faces.len()<=i32::MAX, i<=faces.len(),
+            vstd::std_specs::hash::hash_set_inv(&seen), components::closed(faces@,seen@),
+            stack.len()==0,
+            forall|j:i32| 0<=j<i ==> #[trigger] seen@.contains(j),
+        decreases faces.len()-i
+    {
+        let seed=i as i32;
+        if !seen.contains(&seed) {
+            let ghost prior=seen@;
+            ids.clear();
+            components::walk(faces,&rows,seed,&mut seen,&mut stack,&mut ids);
+            assert(ids@.no_duplicates());
+            assert forall|b:i32| #[trigger] ids@.contains(b) implies !prior.contains(b)
+                && components::reaches(faces@,seed,b) by {
+                let k=choose|k:int| 0<=k<ids.len() && ids@[k]==b;
+            }
+            assert(components::reaches(faces@,seed,seed));
+            assert(ids@.contains(seed));
+        }
+        i+=1;
+    }
+    assert forall|j:i32| #[trigger] seen@.contains(j)==(0<=j<faces.len()) by {}
 }
 }
