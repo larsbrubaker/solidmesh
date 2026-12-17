@@ -1,3 +1,4 @@
+//! Regression cases for directed rim matching in the shared cap validator.
 use super::walks_exactly;
 
 #[test]
