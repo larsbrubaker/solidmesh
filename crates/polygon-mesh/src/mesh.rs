@@ -19,10 +19,11 @@ use solidmesh_math::{
     long_hash, AxisAlignedBoundingBox, Matrix4X4, Vector3, Vector3Float, LONG_HASH_SEED,
 };
 
-use crate::face::FaceList;
+use crate::face::{Face, FaceList};
 use crate::face_data::{FaceTextureData, FaceTextures};
 use crate::processors::mesh_convex_hull::ConvexHullCache;
 use crate::transformed_aabb_cache::TransformedAabbCache;
+use crate::triangles::{self, Corners};
 use crate::vector3_list;
 
 /// The id counter behind [`Mesh::get_id`].
@@ -383,17 +384,20 @@ impl Mesh {
     }
 
     fn add_fan(&mut self, positions: &[Vector3Float]) {
-        let first_vertex = self.vertices.len() as i32;
+        let first = self.vertices.len();
+        assert!(
+            first.saturating_add(positions.len()) <= i32::MAX as usize,
+            "too many vertices for signed indices"
+        );
         self.vertices.extend_from_slice(positions);
-        let added_positions = positions.len() as i32;
-        for i in 0..(added_positions - 2).max(0) {
-            self.faces.add(
-                first_vertex,
-                first_vertex + i + 1,
-                first_vertex + i + 2,
-                &self.vertices,
-            );
-        }
+        self.append_fan(Corners::Block(first, positions.len()));
+    }
+
+    fn append_fan(&mut self, corners: Corners<'_>) {
+        let vertices = &self.vertices;
+        triangles::fan(&mut self.faces, corners, |a, b, c| {
+            Face::new(a, b, c, vertices).normal
+        });
     }
 
     /// Adds a polygon over existing vertices, fanned from its first corner across its distinct
@@ -401,16 +405,8 @@ impl Mesh {
     /// point, a ring on the axis) one vertex, so a corner repeating an earlier one is dropped, and
     /// a polygon left with fewer than three distinct corners encloses nothing and adds no face.
     pub fn add_polygon(&mut self, corners: &[i32]) {
-        let mut distinct: Vec<i32> = Vec::with_capacity(corners.len());
-        for &corner in corners {
-            if !distinct.contains(&corner) {
-                distinct.push(corner);
-            }
-        }
-        for k in 1..distinct.len().saturating_sub(1) {
-            self.faces
-                .add(distinct[0], distinct[k], distinct[k + 1], &self.vertices);
-        }
+        let distinct = triangles::distinct(corners);
+        self.append_fan(Corners::Polygon(&distinct));
     }
 
     /// Appends every face of `mesh`, transformed by `matrix`, as new welded-per-face geometry,

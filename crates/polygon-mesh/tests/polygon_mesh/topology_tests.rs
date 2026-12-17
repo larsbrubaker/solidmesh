@@ -312,3 +312,47 @@ fn balanced_vertex_groups_compress_deep_chains_without_changing_roots() {
         }
     }
 }
+
+#[test]
+fn distinct_polygon_corners_follow_first_occurrence_for_every_short_input() {
+    for n in 0..=6 {
+        for mut code in 0..4usize.pow(n) {
+            let mut corners = Vec::new();
+            let mut first = Vec::new();
+            let mut seen = [false; 4];
+            for _ in 0..n {
+                let i = code % 4;
+                code /= 4;
+                corners.push(i as i32);
+                if !seen[i] {
+                    first.push(i as i32);
+                }
+                seen[i] = true;
+            }
+            let mut m = mesh(4, &[[0, 1, 2]]);
+            m.add_polygon(&corners);
+            let mut expected = vec![0, 1, 2];
+            for w in first.windows(2).skip(1) {
+                expected.extend([first[0], w[0], w[1]]);
+            }
+            assert_eq!(m.faces.to_int_array(), expected);
+        }
+    }
+}
+
+#[test]
+fn new_fans_append_after_existing_vertices_and_flat_faces_ignore_partial_triples() {
+    let mut m = mesh(2, &[]);
+    let p = |x, y| Vector3Float::new(x, y, 0.0);
+    m.create_face_f32(&[p(0., 0.), p(1., 0.), p(1., 1.), p(0., 0.), p(0., 1.)]);
+    assert_eq!(m.faces.to_int_array(), [2, 3, 4, 2, 4, 5]);
+    let original = m.faces.clone();
+    for tail in [vec![], vec![-1], vec![-1, i32::MAX]] {
+        let mut indices = original.to_int_array();
+        indices.extend(tail);
+        m.faces.add_from_int_array(&indices, &m.vertices);
+        assert_eq!(m.faces, original);
+    }
+    m.faces.add_from_int_array(&[1, 2], &m.vertices);
+    assert!(m.faces.is_empty());
+}

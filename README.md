@@ -236,6 +236,14 @@ two named sets, keeps the larger root (first on ties), and cannot overflow
 the population count. Choosing which nearby vertices to join remains a
 geometric decision.
 
+[Polygon fans and index lists](crates/polygon-mesh/src/triangles.rs)
+preserve corner order. Explicit polygons retain the first occurrence of
+each vertex ID. A fan appends exactly one triangle per corner after the
+first two and leaves earlier faces intact. Appending a new vertex block
+checks that the combined count fits a signed 32-bit index. Flat index
+lists round-trip complete triples and drop a trailing partial triple.
+The normal callback requires valid positions for the emitted corners.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
 tuple sorting and hash table operations. They assume successful allocation.
 Geometric repair decisions and Boolean operations are outside this proof.

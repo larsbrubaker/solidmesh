@@ -16,6 +16,8 @@ mod kernel_indices;
 mod strict;
 #[path = "../crates/polygon-mesh/src/topology_edits.rs"]
 mod topology_edits;
+#[path = "../crates/polygon-mesh/src/triangles.rs"]
+mod triangles;
 #[path = "../crates/polygon-mesh/src/union_find.rs"]
 mod union_find;
 #[path = "../crates/polygon-mesh/src/weld.rs"]

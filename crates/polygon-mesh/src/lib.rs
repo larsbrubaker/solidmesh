@@ -128,6 +128,7 @@ mod strict;
 mod t_junctions;
 mod topology_edits;
 mod transformed_aabb_cache;
+mod triangles;
 mod union_find;
 pub(crate) mod vector3_list;
 #[doc(hidden)]
