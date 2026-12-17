@@ -10,7 +10,7 @@
 //! (`ring_vertices.rs` calls it with each ring's vertices, a vertex per pass where the loops pass
 //! a point more than once).
 
-use std::collections::HashMap;
+pub(crate) use crate::cap_boundary::walks_exactly;
 
 use clipper2_rust::Path64;
 use tess2_rust::{ElementType, TessOption, Tessellator, WindingRule};
@@ -69,30 +69,6 @@ pub fn cap_faces_by_corner(
 /// A loop's directed edges, as vertex pairs.
 pub fn loop_edges(indices: &[i32]) -> impl Iterator<Item = (i32, i32)> + '_ {
     (0..indices.len()).map(move |i| (indices[i], indices[(i + 1) % indices.len()]))
-}
-
-/// Whether `faces` is a surface whose open boundary is exactly `boundary`: each of those directed
-/// edges walked once and never back, every other edge walked once each way, and no face with a
-/// repeated corner. This is what lets a surface be added beside the ones already built (which
-/// walk `boundary` the other way) and leave the solid closed - checked on vertex indices, so it
-/// says nothing about where the points are.
-pub fn walks_exactly(faces: &[[i32; 3]], boundary: &[(i32, i32)]) -> bool {
-    let mut walks: HashMap<(i32, i32), u32> = HashMap::new();
-    for &[a, b, c] in faces {
-        if a == b || b == c || c == a {
-            return false;
-        }
-        for edge in [(a, b), (b, c), (c, a)] {
-            *walks.entry(edge).or_insert(0) += 1;
-        }
-    }
-    // the surfaces beside this one walk its boundary the other way
-    for &(a, b) in boundary {
-        *walks.entry((b, a)).or_insert(0) += 1;
-    }
-    walks
-        .iter()
-        .all(|(&(a, b), &count)| count == 1 && walks.get(&(b, a)) == Some(&1))
 }
 
 /// The tessellator had to add a point that is on none of the loops: two loops it was given
@@ -202,8 +178,7 @@ fn flip_flat_triangles(triangles: &mut [Triangle]) {
         let other = triangles[n];
         let k = (0..3).find(|&k| other[k] == y).unwrap_or(0);
         let r = other[(k + 2) % 3];
-        triangles[index] = [m, x, r];
-        triangles[n] = [y, m, r];
+        (triangles[index], triangles[n]) = crate::cap_boundary::flip(m, x, y, r);
         budget -= 1;
         // look at both new triangles again from the start of the earlier one
         index = index.min(n);

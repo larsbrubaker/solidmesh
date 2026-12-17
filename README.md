@@ -222,6 +222,14 @@ reverse for every directed edge. The edit proofs show its answer stays the
 same under both compaction of in-range inputs and whole-mesh reversal,
 including when the original answer was false.
 
+For extrusion, bevel, sweep and revolve, the [cap check](crates/polygon-mesh/src/cap_boundary.rs)
+accepts exactly the directed boundary left by the triangles. It rejects
+self edges, duplicate directed edges and requests that cancel one another.
+The diagonal flip preserves the four outer edges and total signed area in
+mathematical integers. These proofs do not establish that a triangulation
+covers a polygon geometrically or that a fallback fan is valid. The render
+cache also uses the verified index decoder before installing any corners.
+
 The [welding code](crates/polygon-mesh/src/weld.rs) assigns a unique
 index per position key and retains exactly the triangles with three distinct
 keys, in source order. Its input must have in-range indices and a deterministic

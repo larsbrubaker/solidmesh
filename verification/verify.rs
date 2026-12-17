@@ -117,3 +117,6 @@ fn partition(faces: &[Face], n:usize)
     assert forall|j:i32| #[trigger] seen@.contains(j)==(0<=j<faces.len()) by {}
 }
 }
+
+#[path = "../crates/polygon-mesh/src/cap_boundary.rs"]
+mod cap_boundary;

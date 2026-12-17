@@ -77,25 +77,55 @@ impl CachedTesselator {
         let Some(order) = tess.render_order() else {
             return;
         };
+        self.cache(&order);
+    }
+
+    fn cache(&mut self, order: &tess2_rust::RenderOrder) {
+        // Validate the whole stream before installing either cache. GLU client
+        // indices are unsigned, while the mesh stores signed vertex IDs.
+        let mut indices = Vec::with_capacity(order.indices.len());
+        for r in &order.indices {
+            let Some(index) =
+                crate::kernel_indices::decode(u64::from(r.index), order.vertices.len())
+            else {
+                return;
+            };
+            indices.push(RenderIndices {
+                index,
+                is_edge: r.is_edge,
+            });
+        }
         self.vertices_cache = order
             .vertices
             .iter()
             .map(|v| Vector2::new(v[0], v[1]))
             .collect();
-        self.indices_cache = order
-            .indices
-            .iter()
-            .map(|r| RenderIndices {
-                index: r.index as i32,
-                is_edge: r.is_edge,
-            })
-            .collect();
+        self.indices_cache = indices;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_render_corner_keeps_both_caches_empty() {
+        for bad in [3, i32::MAX as u32 + 1, u32::MAX] {
+            let order = tess2_rust::RenderOrder {
+                vertices: vec![[0.0; 3]; 3],
+                indices: [0, 1, bad]
+                    .map(|index| tess2_rust::RenderIndex {
+                        index,
+                        is_edge: true,
+                    })
+                    .to_vec(),
+            };
+            let mut cache = CachedTesselator::new();
+            cache.cache(&order);
+            assert!(cache.indices_cache.is_empty());
+            assert!(cache.vertices_cache.is_empty());
+        }
+    }
 
     fn square_with_hole() -> Vec<Vec<Vector2>> {
         let contour = |points: [(f64, f64); 4]| points.map(|(x, y)| Vector2::new(x, y)).to_vec();
