@@ -62,9 +62,10 @@ fn peak_per_triangle(source: &Mesh, reduce: impl FnOnce() -> Mesh) -> (f64, usiz
 /// The most the yielding reduce may hold at once per source triangle. Measured on this torus:
 /// 793 bytes when it held its spent setup buffers to the end and grew its tables by doubling,
 /// 608 once it freed them when spent and reserved its tables exactly, 488 once each edge's
-/// record stopped storing its quadric; the bound sits between the last two, with room for
-/// another platform's allocation sizes.
-const MAX_BYTES_PER_TRIANGLE: f64 = 550.0;
+/// record stopped storing its quadric, 400 once its copy of the original kept only positions
+/// and triangles; the bound sits between the last two, with room for another platform's
+/// allocation sizes.
+const MAX_BYTES_PER_TRIANGLE: f64 = 445.0;
 
 /// How much more the yielding reduce may hold than the synchronous one, per source triangle:
 /// both run the same phases, so only what the stops keep alive may differ. Measured: 100 bytes

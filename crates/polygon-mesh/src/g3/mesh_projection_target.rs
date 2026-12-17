@@ -3,23 +3,26 @@
 //! `Reducer` (`reducer.rs`) projects onto the original mesh with it when Reduce's "Maintain
 //! Surface" is on.
 
+use super::dmesh3::DMesh3;
 use super::dmesh_aabb_tree3::DMeshAABBTree3;
 use super::mesh_constraints::ProjectionTarget;
 use super::tri_distance::distance_sqr_closest;
+use super::triangle_table::TreeMesh;
 
-/// Projects onto the mesh of spatial tree `spatial`.
-pub(crate) struct MeshProjectionTarget<'a> {
-    spatial: &'a DMeshAABBTree3<'a>,
+/// Projects onto the mesh of spatial tree `spatial` (a `DMesh3`, or the reducer's
+/// `TriangleTable` of the original).
+pub(crate) struct MeshProjectionTarget<'a, M = DMesh3> {
+    spatial: &'a DMeshAABBTree3<'a, M>,
 }
 
-impl<'a> MeshProjectionTarget<'a> {
+impl<'a, M: TreeMesh> MeshProjectionTarget<'a, M> {
     /// A target over the tree's mesh.
-    pub(crate) fn new(spatial: &'a DMeshAABBTree3<'a>) -> Self {
+    pub(crate) fn new(spatial: &'a DMeshAABBTree3<'a, M>) -> Self {
         Self { spatial }
     }
 }
 
-impl ProjectionTarget for MeshProjectionTarget<'_> {
+impl<M: TreeMesh + Sync> ProjectionTarget for MeshProjectionTarget<'_, M> {
     /// The nearest point on the nearest triangle. A point with
     /// no nearest triangle (an empty mesh, or a non-finite point every distance test rejects) is
     /// returned unmoved: Reduce's "Maintain Surface" only projects points the quadrics produced,

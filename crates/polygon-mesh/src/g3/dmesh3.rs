@@ -152,6 +152,21 @@ impl AxisAlignedBox3d {
     }
 }
 
+/// The centroid of a triangle's corners, as every mesh the spatial tree reads computes it.
+pub(crate) fn tri_centroid([a, b, c]: [[f64; 3]; 3]) -> [f64; 3] {
+    let f = 1.0 / 3.0;
+    [
+        (a[0] + b[0] + c[0]) * f,
+        (a[1] + b[1] + c[1]) * f,
+        (a[2] + b[2] + c[2]) * f,
+    ]
+}
+
+/// The bounding box of a triangle's corners, as every mesh the spatial tree reads computes it.
+pub(crate) fn tri_bounds(corners: [[f64; 3]; 3]) -> AxisAlignedBox3d {
+    bounds_of(corners.iter().copied())
+}
+
 /// g3's min/max scan: seeded with the first point, each axis tested `<` then `else if >`.
 fn bounds_of(mut points: impl Iterator<Item = [f64; 3]>) -> AxisAlignedBox3d {
     let first = points.next().unwrap_or([0.0; 3]);
@@ -388,18 +403,7 @@ impl DMesh3 {
     }
 
     pub(crate) fn get_tri_centroid(&self, tid: usize) -> [f64; 3] {
-        let [a, b, c] = self.get_tri_vertices(tid);
-        let f = 1.0 / 3.0;
-        [
-            (a[0] + b[0] + c[0]) * f,
-            (a[1] + b[1] + c[1]) * f,
-            (a[2] + b[2] + c[2]) * f,
-        ]
-    }
-
-    pub(crate) fn get_tri_bounds(&self, tid: usize) -> AxisAlignedBox3d {
-        let corners = self.get_tri_vertices(tid);
-        bounds_of(corners.iter().copied())
+        tri_centroid(self.get_tri_vertices(tid))
     }
 
     /// The box of every live vertex, zero when there are none.

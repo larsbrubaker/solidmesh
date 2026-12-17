@@ -1,12 +1,16 @@
 //! Reduce on a whole [`crate::Mesh`]: the synchronous entry MatterCAD's Reduce operation calls
 //! ([`crate::Mesh::reduced_to_triangle_count`]) and the setup it shares with the yielding entry
 //! in `reducer_async.rs` - the mesh as a `DMesh3`, a copy of the original with its spatial tree
-//! when the guard or Maintain Surface needs one, the reducer configured from [`ReduceOptions`],
+//! when the guard or Maintain Surface needs one (only its positions and triangles, a
+//! `TriangleTable`: the guard and the projection read nothing else of it), the reducer
+//! configured from [`ReduceOptions`],
 //! and the result back as a `Mesh` with its face textures and colours. A child module of
 //! `reducer.rs`, so it sets the reducer's private options directly.
 
+use super::super::dmesh_aabb_tree3::DMeshAABBTree3;
+use super::super::mesh_projection_target::MeshProjectionTarget;
 use super::super::reducer_face_data::ReducerFaceData;
-use super::super::DMesh3;
+use super::super::triangle_table::TriangleTable;
 use super::{ReduceOptions, Reducer, TargetProjectionMode};
 
 impl crate::Mesh {
@@ -41,11 +45,9 @@ impl crate::Mesh {
     pub(crate) fn reduced_with(&self, target_count: i32, options: ReduceOptions) -> Self {
         let (mut mesh, face_data) = self.to_dmesh3_with_face_data();
         let guarded = guarded(&face_data, options);
-        let original = (guarded || options.on_surface).then(|| mesh.clone());
-        let tree = original.as_ref().map(super::super::DMeshAABBTree3::new);
-        let target = tree
-            .as_ref()
-            .map(super::super::mesh_projection_target::MeshProjectionTarget::new);
+        let original = (guarded || options.on_surface).then(|| TriangleTable::of(&mesh));
+        let tree = original.as_ref().map(DMeshAABBTree3::new);
+        let target = tree.as_ref().map(MeshProjectionTarget::new);
         let mut reducer = Reducer::new(&mut mesh);
         configure(
             &mut reducer,
@@ -77,8 +79,8 @@ pub(super) fn configure<'a, 't>(
     options: ReduceOptions,
     face_data: Option<ReducerFaceData>,
     (tree, target): (
-        Option<&'t super::super::DMeshAABBTree3<'t>>,
-        Option<&'t super::super::mesh_projection_target::MeshProjectionTarget<'t>>,
+        Option<&'t DMeshAABBTree3<'t, TriangleTable>>,
+        Option<&'t MeshProjectionTarget<'t, TriangleTable>>,
     ),
 ) {
     let guarded = guarded(&face_data, options);
@@ -100,7 +102,7 @@ pub(super) fn configure<'a, 't>(
 }
 
 /// The largest side of `mesh`'s axis-aligned bounding box.
-fn largest_side(mesh: &DMesh3) -> f64 {
+fn largest_side(mesh: &TriangleTable) -> f64 {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     for v in mesh.vertex_indices() {

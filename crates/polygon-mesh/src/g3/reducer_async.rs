@@ -40,6 +40,7 @@ use std::future::Future;
 use solidmesh_math::progress::ProgressReporter;
 
 use super::super::mesh_projection_target::MeshProjectionTarget;
+use super::super::triangle_table::TriangleTable;
 use super::super::DMeshAABBTree3;
 use super::whole_mesh::{configure, guarded};
 use super::{ReduceOptions, Reducer, REDUCE_EDGES_PER_YIELD};
@@ -292,7 +293,7 @@ impl Mesh {
         let (mut mesh, face_data) = self.to_dmesh3_with_face_data();
         let original = if guarded(&face_data, options) || options.on_surface {
             checkpoint(&mut stops, SETUP_DONE * 0.3).await?;
-            let original = mesh.clone();
+            let original = TriangleTable::of(&mesh);
             checkpoint(&mut stops, SETUP_DONE * 0.35).await?;
             Some(original)
         } else {

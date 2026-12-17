@@ -3,6 +3,12 @@
 //! with its `TriangleFilterF`, plus `any_triangle_within`, a yes/no search that stops at the first
 //! triangle within a radius. The fast winding number over the same tree is `fast_winding`.
 //!
+//! The build and the searches read a mesh only through `TreeMesh` (`triangle_table.rs`): its
+//! live triangle ids, corners, centroids and bounds. A tree is over a `DMesh3` unless it says
+//! otherwise; the reducer builds one over a `TriangleTable` of the original, which answers
+//! exactly as the `DMesh3` it was taken from, so the tree is the same to the bit. The nearest
+//! pair search (`dmesh_aabb_tree3_pairs.rs`) and the fast winding number stay over `DMesh3`.
+//!
 //! The layout is g3's: float box centres and extents per box, `box_to_index` into one
 //! `index_list` whose leading part holds the leaf triangle lists (`[N t1 .. tN]`) and whose tail
 //! holds the internal nodes (one child as `-(child + 1)`, two as `child + 1` pairs). The query
@@ -10,6 +16,7 @@
 
 use super::dmesh3::{tri_distance_sqr, AxisAlignedBox3d, DMesh3};
 use super::ray_intersection::{is_normalized, ray_box_intersect_t, ray_triangle_intersects, Ray3d};
+use super::triangle_table::TreeMesh;
 
 /// g3 `MathUtil.ZeroTolerance`.
 const ZERO_TOLERANCE: f64 = 1e-08;
@@ -68,10 +75,11 @@ struct BoxesSet {
     index_list: Vec<i32>,
 }
 
-/// g3 `DMeshAABBTree3`, built with `TopDownMidpoint`. The fields are visible to `fast_winding`,
-/// which walks the same layout.
-pub(crate) struct DMeshAABBTree3<'a> {
-    pub(crate) mesh: &'a DMesh3,
+/// g3 `DMeshAABBTree3`, built with `TopDownMidpoint`, over a `DMesh3` or any other
+/// [`TreeMesh`] (the reducer's [`super::triangle_table::TriangleTable`]). The fields are visible
+/// to `fast_winding`, which walks the same layout.
+pub(crate) struct DMeshAABBTree3<'a, M = DMesh3> {
+    pub(crate) mesh: &'a M,
     pub(super) box_to_index: Vec<i32>,
     pub(super) box_centers: Vec<[f32; 3]>,
     pub(super) box_extents: Vec<[f32; 3]>,
@@ -80,9 +88,9 @@ pub(crate) struct DMeshAABBTree3<'a> {
     pub(super) root_index: i32,
 }
 
-impl<'a> DMeshAABBTree3<'a> {
+impl<'a, M: TreeMesh> DMeshAABBTree3<'a, M> {
     /// `build_top_down(false)`.
-    pub(crate) fn new(mesh: &'a DMesh3) -> Self {
+    pub(crate) fn new(mesh: &'a M) -> Self {
         let count = mesh.triangle_count();
         // Invalid (non-finite) triangles are skipped but the split still runs over `count`
         // entries, as in g3; the unused tail stays zero.
@@ -422,15 +430,15 @@ impl<'a> DMeshAABBTree3<'a> {
     }
 }
 
-struct Builder<'b> {
-    mesh: &'b DMesh3,
+struct Builder<'b, M> {
+    mesh: &'b M,
     triangles: &'b mut [i32],
     centers: &'b mut [[f64; 3]],
     tris: &'b mut BoxesSet,
     nodes: &'b mut BoxesSet,
 }
 
-impl Builder<'_> {
+impl<M: TreeMesh> Builder<'_, M> {
     /// Returns the box id (a leaf as `-(id + 1)`) and its box.
     fn split_tri_set_midpoint(&mut self, start: usize, count: usize, depth: usize) -> (i32, Box3f) {
         let mut bx = Box3f::EMPTY;

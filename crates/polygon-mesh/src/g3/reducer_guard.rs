@@ -41,6 +41,7 @@
 use super::super::dmesh3::{tri_distance_sqr, DMesh3, INVALID_ID};
 use super::super::dmesh_aabb_tree3::DMeshAABBTree3;
 use super::super::tri_distance::distance_sqr_closest_params;
+use super::super::triangle_table::{TreeMesh, TriangleTable};
 use super::super::vector3d::{add, distance, scale};
 use super::{ProcessResult, Reducer};
 
@@ -82,7 +83,7 @@ impl Default for ReduceOptions {
 
 /// The guard's state over one reduce.
 pub(crate) struct Guard<'t> {
-    original: &'t DMeshAABBTree3<'t>,
+    original: &'t DMeshAABBTree3<'t, TriangleTable>,
     points: Vec<[f64; 3]>,
     /// Per point, an original triangle it lies on (or at a corner of): where a search for the
     /// original surface near it starts.
@@ -118,7 +119,11 @@ impl<'t> Guard<'t> {
     /// A guard over `mesh` (the mesh about to be reduced, identical to the tree's mesh), its
     /// first bound a fraction of the part's largest side `size`. It is off until
     /// [`Guard::rehome`] places its points.
-    pub(crate) fn new(mesh: &DMesh3, original: &'t DMeshAABBTree3<'t>, size: f64) -> Self {
+    pub(crate) fn new(
+        mesh: &DMesh3,
+        original: &'t DMeshAABBTree3<'t, TriangleTable>,
+        size: f64,
+    ) -> Self {
         let mut points: Vec<[f64; 3]> = Vec::new();
         let mut holder: Vec<i32> = Vec::new();
         let mut lengths: Vec<f64> = mesh
@@ -621,7 +626,11 @@ impl<'t> Reducer<'_, 't> {
     /// Runs the reduce with the guard over `original` (the tree of a copy of the mesh before
     /// any collapse), its first bound set by the part's largest side `size`; the guard starts
     /// at [`LATE_START`] times the target (`Reducer::maybe_start_guard`).
-    pub(crate) fn attach_guard(&mut self, original: &'t DMeshAABBTree3<'t>, size: f64) {
+    pub(crate) fn attach_guard(
+        &mut self,
+        original: &'t DMeshAABBTree3<'t, TriangleTable>,
+        size: f64,
+    ) {
         self.guard = Some(Guard::new(&*self.base.mesh, original, size));
     }
 

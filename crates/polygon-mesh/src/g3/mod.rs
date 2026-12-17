@@ -25,7 +25,9 @@
 //! Garland-Heckbert quadric simplification over the same `DMesh3`, with `quadric_error`, `index_priority_queue`, the
 //! face textures and colours it carries (`reducer_face_data`, placed and priced by its child
 //! `reducer_seams` with `attribute_quadric`) and, to keep the surface,
-//! `mesh_projection_target`.
+//! `mesh_projection_target`; its copy of the original is a `triangle_table` (positions and
+//! triangles only), which the spatial tree reads through the same `TreeMesh` trait as a
+//! `DMesh3`.
 
 pub(crate) mod advanced_repair;
 pub(crate) mod attribute_quadric;
@@ -73,6 +75,7 @@ pub(crate) mod signed_distance_grid;
 pub(crate) mod simple_hole_filler;
 pub(crate) mod small_list_set;
 pub(crate) mod tri_distance;
+pub(crate) mod triangle_table;
 pub(crate) mod vector3d;
 
 pub(crate) use dmesh3::DMesh3;
@@ -98,3 +101,5 @@ mod region_operator_tests;
 mod remesher_tests;
 #[cfg(test)]
 mod remove_occluded_triangles_tests;
+#[cfg(test)]
+mod triangle_table_tests;
