@@ -73,5 +73,112 @@ fn compact_contract<T: Copy>(f: &[Face], v: &[T])
         (corner(f@[i],c).0 == corner(f@[j],d).0) == (corner(g@[i],c).0 == corner(g@[j],d).0) by {
         same_vertex(f@,v@,out@,g@,m,i,c,j,d);
     }
+    assert forall|i:int,j:int| 0 <= i < 3*f.len() && 0 <= j < 3*f.len() implies
+        #[trigger] relation(f@,i,j) == relation(g@,slot(i,false),slot(j,false)) by {
+        endpoints(f@,i);
+        endpoints(f@,j);
+        endpoints(g@,i);
+        endpoints(g@,j);
+    }
+    proof { equivalent(f@,g@,false); }
+    assert(closed(f@) == closed(g@));
+}
+}
+
+use crate::winding::{check, closed, edge, paired, seen, simple};
+verus! {
+// Reversing a triangle exchanges its first two edge slots and leaves
+// the closing edge in place. Compaction keeps all slots in place.
+spec fn slot(i: int, flip: bool) -> int {
+    if !flip || i%3 == 2 { i } else { 3*(i/3) + 1 - i%3 }
+}
+
+proof fn inverse(i: int, n: int, flip: bool)
+    requires 0 <= i < 3*n,
+    ensures 0 <= slot(i,flip) < 3*n, slot(slot(i,flip),flip) == i,
+        slot(i,flip)/3 == i/3,
+{}
+
+proof fn endpoints(f: Seq<Face>, i:int)
+    requires 0 <= i < 3*f.len(),
+    ensures edge(f,i).0 == corner(f[i/3], i%3).0,
+        edge(f,i).1 == corner(f[i/3], (i+1)%3).0,
+{}
+
+spec fn relation(f: Seq<Face>, i: int, j: int) -> (bool,bool) {
+    (edge(f,i) == edge(f,j), edge(f,i) == (edge(f,j).1,edge(f,j).0))
+}
+
+spec fn matches_edges(f: Seq<Face>, g: Seq<Face>, flip: bool) -> bool {
+    f.len() == g.len() && forall|i:int,j:int| 0 <= i < 3*f.len() && 0 <= j < 3*f.len() ==>
+        #[trigger] relation(f,i,j) == relation(g,slot(i,flip),slot(j,flip))
+}
+
+proof fn transfer(f: Seq<Face>, g: Seq<Face>, flip: bool)
+    requires matches_edges(f,g,flip), closed(f),
+    ensures closed(g),
+{
+    let n = 3*f.len() as int;
+    assert forall|i:int| 0 <= i < n implies (#[trigger] edge(g,i)).0 != edge(g,i).1 by {
+        inverse(i,f.len() as int,flip);
+        let a = slot(i,flip);
+        assert(!relation(f,a,a).1);
+    }
+    assert forall|i:int,j:int| #![trigger edge(g,i),edge(g,j)]
+        0 <= i < j < n implies edge(g,i) != edge(g,j) by {
+        inverse(i,f.len() as int,flip);
+        inverse(j,f.len() as int,flip);
+        let a = slot(i,flip);
+        let b = slot(j,flip);
+        assert(!relation(f,a,b).0);
+    }
+    assert(simple(g,n));
+    assert forall|i:int| 0 <= i < n implies seen(g,n,((#[trigger] edge(g,i)).1,edge(g,i).0)) by {
+        inverse(i,f.len() as int,flip);
+        let a = slot(i,flip);
+        let e = (edge(f,a).1, edge(f,a).0);
+        assert(seen(f,n,e));
+        let b = choose|b:int| 0 <= b < n && #[trigger] edge(f,b) == e;
+        inverse(b,f.len() as int,flip);
+        assert(relation(f,b,a).1);
+        assert(edge(g,slot(b,flip)) == (edge(g,i).1,edge(g,i).0));
+    }
+    assert(paired(g,n));
+}
+
+proof fn equivalent(f: Seq<Face>, g: Seq<Face>, flip: bool)
+    requires matches_edges(f,g,flip),
+    ensures closed(f) == closed(g),
+{
+    assert forall|i:int,j:int| 0 <= i < 3*g.len() && 0 <= j < 3*g.len() implies
+        #[trigger] relation(g,i,j) == relation(f,slot(i,flip),slot(j,flip)) by {
+        inverse(i,f.len() as int,flip);
+        inverse(j,f.len() as int,flip);
+    }
+    if closed(f) { transfer(f,g,flip); }
+    if closed(g) { transfer(g,f,flip); }
+}
+
+proof fn reversed_edge(f: Seq<Face>, g: Seq<Face>, i:int)
+    requires f.len() == g.len(), 0 <= i < 3*f.len(), g[i/3] == reverse(f[i/3]),
+    ensures edge(g,slot(i,true)) == (edge(f,i).1,edge(f,i).0),
+{
+    inverse(i,f.len() as int,true);
+}
+
+fn reverse_winding(f: &mut [Face])
+    requires old(f)@.len() <= usize::MAX / 3,
+    ensures closed(old(f)@) == closed(final(f)@),
+{
+    let before = check(f);
+    reverse_all(f);
+    assert forall|i:int,j:int| 0 <= i < 3*f.len() && 0 <= j < 3*f.len() implies
+        #[trigger] relation(old(f)@,i,j) == relation(f@,slot(i,true),slot(j,true)) by {
+        reversed_edge(old(f)@,f@,i);
+        reversed_edge(old(f)@,f@,j);
+    }
+    proof { equivalent(old(f)@,f@,true); }
+    let after = check(f);
+    assert(before == after);
 }
 }

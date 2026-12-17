@@ -14,6 +14,8 @@ mod incidence;
 mod strict;
 #[path = "../crates/polygon-mesh/src/topology_edits.rs"]
 mod topology_edits;
+#[path = "../crates/polygon-mesh/src/winding.rs"]
+mod winding;
 
 use adjacency::*;
 use vstd::prelude::*;

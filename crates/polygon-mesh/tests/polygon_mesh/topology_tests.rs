@@ -178,3 +178,48 @@ fn every_subset_keeps_winding_source_order_and_positions() {
         assert!(m.vertices.windows(2).all(|pair| pair[0].x < pair[1].x));
     }
 }
+
+#[test]
+fn winding_checks_direction_and_multiplicity_independently_of_bounds() {
+    let faces = shell(i32::MIN, -1, 0, i32::MAX);
+    let mut m = mesh(0, &faces);
+    assert!(m.is_closed_consistently_wound());
+    assert!(!m.is_2_manifold());
+    m.reverse_faces();
+    assert!(m.is_closed_consistently_wound());
+    m.flip_face(1);
+    assert!(!m.is_closed_consistently_wound());
+    m.flip_face(1);
+    m.faces.extend_from_within(..);
+    assert!(!m.is_closed_consistently_wound());
+    assert!(!Mesh::new().is_closed_consistently_wound());
+    assert!(!mesh(1, &[[0, 0, 0]]).is_closed_consistently_wound());
+}
+
+#[test]
+fn winding_agrees_with_counted_walks_after_edits() {
+    let mut choices = shell(0, 2, 4, 6).to_vec();
+    choices.extend(shell(0, 1, 3, 5));
+    for mask in 0..256 {
+        let mut walks = BTreeMap::new();
+        let mut faces = Vec::new();
+        for (i, &[a, b, c]) in choices.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                faces.push([a, b, c]);
+                for edge in [(a, b), (b, c), (c, a)] {
+                    *walks.entry(edge).or_insert(0) += 1;
+                }
+            }
+        }
+        let expected = mask != 0
+            && walks
+                .iter()
+                .all(|(&(a, b), &n)| n == 1 && walks.get(&(b, a)) == Some(&1));
+        let mut m = mesh(9, &faces);
+        assert_eq!(m.is_closed_consistently_wound(), expected);
+        m.remove_unused_vertices();
+        assert_eq!(m.is_closed_consistently_wound(), expected);
+        m.reverse_faces();
+        assert_eq!(m.is_closed_consistently_wound(), expected);
+    }
+}

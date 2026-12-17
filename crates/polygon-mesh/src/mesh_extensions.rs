@@ -7,8 +7,6 @@
 //! and removing textures, the max-plane projection, and the single-face projection
 //! `place_texture_on_face_projected`) are in `face_data.rs`.
 
-use std::collections::HashMap;
-
 use solidmesh_math::Color;
 use solidmesh_math::{AxisAlignedBoundingBox, Plane, Vector3, Vector3Float};
 
@@ -221,22 +219,7 @@ impl Mesh {
     /// but not which way they walk it, so a face flipped against its neighbours passes there.
     /// False with no faces, which bound nothing.
     pub fn is_closed_consistently_wound(&self) -> bool {
-        if self.faces.is_empty() {
-            return false;
-        }
-        let mut walks: HashMap<(i32, i32), u32> = HashMap::new();
-        for face in self.faces.iter() {
-            if face.v0 == face.v1 || face.v1 == face.v2 || face.v2 == face.v0 {
-                return false;
-            }
-            for edge in [(face.v0, face.v1), (face.v1, face.v2), (face.v2, face.v0)] {
-                *walks.entry(edge).or_insert(0) += 1;
-            }
-        }
-        // Only lookups: the map's order never reaches an output.
-        walks
-            .iter()
-            .all(|(&(a, b), &count)| count == 1 && walks.get(&(b, a)) == Some(&1))
+        crate::winding::check(&self.faces)
     }
 
     /// Drops the vertices no face uses and renumbers the faces (normals recomputed).

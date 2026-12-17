@@ -206,9 +206,14 @@ vertex IDs. The wrappers reject counts above `i32::MAX` for those inputs.
 Area thresholds, plane intersections, normal calculation and texture
 interpolation remain outside these index proofs.
 
+The [winding check](crates/polygon-mesh/src/winding.rs) accepts exactly
+nonempty face lists with no self edges, no duplicate directed edges and a
+reverse for every directed edge. The edit proofs show its answer stays the
+same under both compaction of in-range inputs and whole-mesh reversal,
+including when the original answer was false.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
-tuple sorting. They assume successful allocation. The separate winding check,
-mesh repairs and Boolean operations are outside this proof.
+tuple sorting. They assume successful allocation. Geometric mesh repairs and Boolean operations are outside this proof.
 
 ## License
 
