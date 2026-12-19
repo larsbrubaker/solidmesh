@@ -130,6 +130,7 @@ pub mod ray_tracer;
 pub mod sdf;
 pub mod solids;
 mod strict;
+mod subdivision;
 mod t_junctions;
 mod topology_edits;
 mod transformed_aabb_cache;

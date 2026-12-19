@@ -273,3 +273,29 @@ fn boundary_edge_count(mesh: &Mesh) -> i32 {
     }
     count
 }
+
+#[test]
+fn subdivision_preserves_winding_across_repeated_and_reversed_cuts() {
+    let original = platonic_solids::create_cube(8.0, 8.0, 8.0);
+    for axis in [Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z] {
+        let mut forward = original.clone();
+        forward.split_on_planes(axis, &[-3.0, 0.0, 2.0], 0.01);
+        let mut shuffled = original.clone();
+        shuffled.split_on_planes(axis, &[2.0, 0.0, -3.0, 2.0, 0.0], 0.01);
+        assert_eq!(forward, shuffled);
+        let mut backward = original.clone();
+        backward.reverse_faces();
+        backward.split_on_planes(axis, &[2.0, 0.0, -3.0], 0.01);
+        for mesh in [&forward, &backward] {
+            assert!(mesh.is_2_manifold());
+            assert!(mesh.is_closed_consistently_wound());
+            for f in mesh.faces.iter() {
+                let points = [f.v0, f.v1, f.v2]
+                    .map(|id| Vector3::from_vector3_float(mesh.vertices[id as usize]).dot(axis));
+                for cut in [-3.0, 0.0, 2.0] {
+                    assert!(!points.iter().any(|&v| v < cut) || !points.iter().any(|&v| v > cut));
+                }
+            }
+        }
+    }
+}

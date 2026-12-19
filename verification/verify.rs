@@ -25,6 +25,8 @@ mod merge_faces;
 mod merge_pass;
 #[path = "../crates/polygon-mesh/src/strict.rs"]
 mod strict;
+#[path = "../crates/polygon-mesh/src/subdivision.rs"]
+mod subdivision;
 #[path = "../crates/polygon-mesh/src/topology_edits.rs"]
 mod topology_edits;
 #[path = "../crates/polygon-mesh/src/triangles.rs"]

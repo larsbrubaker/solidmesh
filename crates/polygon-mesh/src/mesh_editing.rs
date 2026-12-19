@@ -248,7 +248,8 @@ impl Mesh {
 
     /// Cuts every face along each of the parallel planes `normal . p = d` for `d` in
     /// `distances_from_origin`, so no face crosses any of them. Edge
-    /// crossings are computed once per edge so the two faces on an edge agree bit for bit.
+    /// crossings are computed in canonical endpoint order on both faces
+    /// so the two sides agree bit for bit.
     pub fn split_on_planes(
         &mut self,
         plane_normal: Vector3,
@@ -279,6 +280,10 @@ impl Mesh {
             on_plane_distance = min_f64(on_plane_distance, (planes[i] - planes[i - 1]) * 0.45);
         }
 
+        assert!(
+            self.faces.len() <= i32::MAX as usize,
+            "too many source faces for signed indices"
+        );
         let source_vertices = std::mem::take(&mut self.vertices);
         let source_faces = std::mem::take(&mut self.faces);
 
@@ -305,45 +310,21 @@ impl Mesh {
         // moved onto the pieces from this one map once the new face list is in place
         let mut source_face_index: Vec<i32> = Vec::with_capacity(source_faces.len());
 
-        fn add_triangle(
-            v0: i32,
-            v1: i32,
-            v2: i32,
-            new_vertices: &[Vector3Float],
-            out: (&mut FaceList, &mut Vec<i32>, i32),
-        ) {
-            let (new_faces, source_face_index, source_face) = out;
-            if v0 == v1 || v1 == v2 || v2 == v0 {
-                return;
-            }
-            let p0 = Vector3::from_vector3_float(new_vertices[v0 as usize]);
-            let p1 = Vector3::from_vector3_float(new_vertices[v1 as usize]);
-            let p2 = Vector3::from_vector3_float(new_vertices[v2 as usize]);
-            if (p1 - p0).cross(p2 - p0).length_squared() == 0.0 {
-                return;
-            }
-            new_faces.add(v0, v1, v2, new_vertices);
-            source_face_index.push(source_face);
-        }
-
         fn emit_fan(
             polygon: &[i32],
-            new_vertices: &[Vector3Float],
-            new_faces: &mut FaceList,
-            source_face_index: &mut Vec<i32>,
-            source_face: i32,
+            vertices: &[Vector3Float],
+            faces: &mut FaceList,
+            parents: &mut Vec<i32>,
+            parent: i32,
         ) {
-            let mut i = 1;
-            while i + 1 < polygon.len() {
-                add_triangle(
-                    polygon[0],
-                    polygon[i],
-                    polygon[i + 1],
-                    new_vertices,
-                    (&mut *new_faces, &mut *source_face_index, source_face),
-                );
-                i += 1;
-            }
+            crate::subdivision::cut_fan(polygon, faces, parents, parent, |a, b, c| {
+                let point = |id: i32| Vector3::from_vector3_float(vertices[id as usize]);
+                let (p0, p1, p2) = (point(a), point(b), point(c));
+                if (p1 - p0).cross(p2 - p0).length_squared() == 0.0 {
+                    return None;
+                }
+                Some(Face::new(a, b, c, vertices).normal)
+            });
         }
 
         // Index of the first plane strictly above offset.
@@ -400,21 +381,18 @@ impl Mesh {
                     plane += 1;
                 }
 
-                if start_offset > end_offset {
-                    edge_crossings.reverse();
-                }
-
-                let crossing_vertex = (new_vertices.len() - edge_crossings.len()) as i32;
-                let crossing_count = edge_crossings.len() as i32;
-                for (i, &crossing) in edge_crossings.iter().enumerate() {
-                    let i = i as i32;
-                    ring.push(if start_offset > end_offset {
-                        crossing_vertex + crossing_count - 1 - i
-                    } else {
-                        crossing_vertex + i
-                    });
-                    ring_offset.push(planes[crossing]);
-                }
+                assert!(
+                    new_vertices.len() <= i32::MAX as usize,
+                    "too many split vertices for signed indices"
+                );
+                crate::subdivision::crossings(
+                    &mut ring,
+                    &mut ring_offset,
+                    &edge_crossings,
+                    &planes,
+                    new_vertices.len(),
+                    start_offset > end_offset,
+                );
             }
 
             if ring.len() == 3 {
@@ -457,16 +435,18 @@ impl Mesh {
                     let side = side_of(ring_offset[i], plane_distance, on_plane_distance);
                     let next_side = side_of(ring_offset[next], plane_distance, on_plane_distance);
 
-                    if side <= 0 {
+                    let (keep_below, keep_above, straddles) =
+                        crate::subdivision::route(side, next_side);
+                    if keep_below {
                         below.push(ring[i]);
                     }
 
-                    if side >= 0 {
+                    if keep_above {
                         above.push(ring[i]);
                         above_offset.push(ring_offset[i]);
                     }
 
-                    if side != 0 && next_side != 0 && side != next_side {
+                    if straddles {
                         // Should be unreachable: every crossing was inserted per edge.
                         debug_assert!(
                             false,
@@ -479,7 +459,8 @@ impl Mesh {
                             ring_offset[next] - plane_distance,
                         );
                         new_vertices.push(point);
-                        let point_index = new_vertices.len() as i32 - 1;
+                        let point_index = i32::try_from(new_vertices.len() - 1)
+                            .expect("too many split vertices for signed indices");
                         below.push(point_index);
                         above.push(point_index);
                         above_offset.push(plane_distance);

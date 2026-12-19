@@ -227,6 +227,17 @@ have no faces, with the result closed unless both are empty. The transformed
 `copy_all_faces` path creates separate vertices per face and is outside
 this closure guarantee.
 
+[Subdivision](crates/polygon-mesh/src/subdivision.rs) pairs each crossing
+vertex with its plane in forward or reverse traversal order. Adjacent fan
+triangles cancel their common spoke before any area filtering. Emitted
+triangles come from consecutive ring corners with the same parent ID.
+For a complete list of strict crossings, consecutive ranks skip no cut.
+If the ring has no strict straddles and on-plane points stay on or below
+later planes, discarding the below-plane run creates no straddling chord.
+These are discrete guarantees. Floating-point classification, completeness
+of the computed crossing list, degenerate filtering and welding are outside
+this argument, so the defensive interpolation remains in place.
+
 The [winding check](crates/polygon-mesh/src/winding.rs) accepts exactly
 nonempty face lists with no self edges, no duplicate directed edges and a
 reverse for every directed edge. The edit proofs show its answer stays the
