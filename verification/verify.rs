@@ -20,6 +20,8 @@ mod components;
 mod contribution;
 #[path = "../crates/clipper-library/src/clipper6/ring.rs"]
 mod ring;
+#[path = "../crates/polygon-mesh/src/g3/collapse_topology.rs"]
+mod collapse_topology;
 mod coverage;
 mod edits;
 mod incidence;

@@ -230,6 +230,16 @@ have no faces, with the result closed unless both are empty. The transformed
 `copy_all_faces` path creates separate vertices per face and is outside
 this closure guarantee.
 
+[Dynamic mesh collapse](crates/polygon-mesh/src/g3/collapse_topology.rs)
+checks every incident edge against the kept vertex’s block and both overflow
+slices. Given valid incidence lists, the scan rejects exactly the unexpected
+shared neighbors and returns the matching opposite edges on success. Local
+proofs cover the opposite-face test for tetrahedra, seam classification and
+refusal, first-slot replacement, sorted endpoints and promotion of the second
+face on deletion. They assume the caller supplies the correct live faces and
+edges. They do not establish global manifoldness after an edit, geometric
+error bounds or the accuracy of interpolated texture coordinates.
+
 [Subdivision](crates/polygon-mesh/src/subdivision.rs) pairs each crossing
 vertex with its plane in forward or reverse traversal order. Adjacent fan
 triangles cancel their common spoke before any area filtering. Emitted

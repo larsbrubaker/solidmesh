@@ -115,6 +115,7 @@ pub(crate) const FREE: u8 = 0;
 pub(crate) const ON_SEAM: u8 = 1;
 /// A seam junction, seam end or seam reaching the boundary: it stays where it is.
 pub(crate) const PINNED: u8 = 2;
+const _: () = assert!(FREE == 0 && ON_SEAM == 1 && PINNED == 2);
 
 /// The UV each triangle around the kept vertex takes once a collapse succeeds.
 pub(crate) struct CollapseUvPlan {
@@ -242,18 +243,21 @@ impl ReducerFaceData {
         }
         for (vid, &count) in seam_count.iter().enumerate() {
             let vid = vid as i32;
-            if count == 0 {
+            let kind = super::collapse_topology::seam_kind(
+                count,
+                count == 2 && mesh.is_boundary_vertex(vid),
+            );
+            self.vertex_kind[vid as usize] = kind;
+            if kind == FREE {
                 continue;
             }
-            if count == 2 && !mesh.is_boundary_vertex(vid) {
-                self.vertex_kind[vid as usize] = ON_SEAM;
+            if kind == ON_SEAM {
                 constraints.set_or_update_vertex_constraint(
                     vid,
                     VertexConstraint::new_target(Some(target.clone())),
                 );
             } else {
                 // Pinned, and on the seam: a seam vertex beside it may collapse onto it.
-                self.vertex_kind[vid as usize] = PINNED;
                 let mut pinned = VertexConstraint::pinned();
                 pinned.target = Some(target.clone());
                 constraints.set_or_update_vertex_constraint(vid, pinned);

@@ -48,37 +48,20 @@ impl DMesh3 {
             is_boundary_edge = true;
         }
 
-        // We cannot collapse if edge lists of a and b share vertices other
-        //  than c and d  (because then we will make a triangle [x b b].
-        //  Unfortunately I cannot see a way to do this more efficiently than brute-force search
-        //  [TODO] if we had tri iterator for a, couldn't we check each tri for b  (skipping t0 and t1) ?
+        // A common neighbor outside the two incident faces would produce
+        // a duplicate edge when a is relabeled to b.
         let a_edges = self.vertex_edges.values(a);
         let edges_a_count = a_edges.len();
-        let mut eac = INVALID_ID;
-        let mut ead = INVALID_ID;
+        let Some((eac, ead)) = super::collapse_topology::shared_edges(
+            &self.edges,
+            &a_edges,
+            self.vertex_edges.parts(b),
+            [a, b, c, d],
+        ) else {
+            return (MeshResult::FailedInvalidNeighbourhood, collapse);
+        };
         let mut ebc = INVALID_ID;
         let mut ebd = INVALID_ID;
-        for &eid_a in &a_edges {
-            let vax = self.edge_other_v(eid_a, a);
-            if vax == c {
-                eac = eid_a;
-                continue;
-            }
-            if vax == d {
-                ead = eid_a;
-                continue;
-            }
-            if vax == b {
-                continue;
-            }
-            if self
-                .vertex_edges
-                .iter(b)
-                .any(|eid_b| self.edge_other_v(eid_b, b) == vax)
-            {
-                return (MeshResult::FailedInvalidNeighbourhood, collapse);
-            }
-        }
 
         // We cannot collapse if we have a tetrahedron. In this case a has 3 nbr edges,
         //  and edge cd exists. But that is not conclusive, we also have to check that
@@ -87,9 +70,12 @@ impl DMesh3 {
             let edc = self.find_edge(d, c);
             if edc != INVALID_ID && self.edges[edc as usize][3] != INVALID_ID {
                 let [_, _, edc_t0, edc_t1] = self.edges[edc as usize];
-                if (self.tri_has_v(edc_t0, a) && self.tri_has_v(edc_t1, b))
-                    || (self.tri_has_v(edc_t0, b) && self.tri_has_v(edc_t1, a))
-                {
+                if super::collapse_topology::closes_tetrahedron(
+                    self.get_triangle(edc_t0),
+                    self.get_triangle(edc_t1),
+                    a,
+                    b,
+                ) {
                     return (MeshResult::FailedCollapseTetrahedron, collapse);
                 }
             }

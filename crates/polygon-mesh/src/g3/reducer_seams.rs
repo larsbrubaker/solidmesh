@@ -42,10 +42,7 @@ impl Reducer<'_, '_> {
     /// seam with the edge itself not one.
     pub(super) fn seam_refuses(&self, eid: i32, a: i32, b: i32) -> bool {
         let (ka, kb) = self.kinds(a, b);
-        if ka == PINNED && kb == PINNED {
-            return true;
-        }
-        ka != FREE && kb != FREE && !self.is_seam_edge(eid)
+        super::super::collapse_topology::refuses_seam(ka, kb, self.is_seam_edge(eid))
     }
 
     /// Adds the seam-keeping planes to the seam vertices' quadrics: through every seam edge, one

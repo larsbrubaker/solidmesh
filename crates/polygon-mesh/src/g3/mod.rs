@@ -31,6 +31,7 @@
 
 pub(crate) mod advanced_repair;
 pub(crate) mod attribute_quadric;
+mod collapse_topology;
 pub(crate) mod dist_triangle3_triangle3;
 pub(crate) mod dmesh3;
 pub(crate) mod dmesh3_collapse;

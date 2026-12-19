@@ -494,20 +494,11 @@ impl DMesh3 {
     }
 
     pub(super) fn replace_tri_vertex(&mut self, tid: i32, v_old: i32, v_new: i32) -> i32 {
-        let t = &mut self.triangles[tid as usize];
-        for (j, v) in t.iter_mut().enumerate() {
-            if *v == v_old {
-                *v = v_new;
-                return j as i32;
-            }
-        }
-        -1
+        super::collapse_topology::replace_slot(&mut self.triangles[tid as usize], v_old, v_new)
     }
 
     pub(super) fn set_edge_vertices(&mut self, eid: i32, a: i32, b: i32) {
-        let e = &mut self.edges[eid as usize];
-        e[0] = a.min(b);
-        e[1] = a.max(b);
+        super::collapse_topology::endpoints(&mut self.edges[eid as usize], a, b)
     }
 
     pub(super) fn set_edge_triangles(&mut self, eid: i32, t0: i32, t1: i32) {
@@ -517,49 +508,15 @@ impl DMesh3 {
     }
 
     pub(super) fn replace_edge_vertex(&mut self, eid: i32, v_old: i32, v_new: i32) -> i32 {
-        let e = &mut self.edges[eid as usize];
-        let (a, b) = (e[0], e[1]);
-        if a == v_old {
-            e[0] = b.min(v_new);
-            e[1] = b.max(v_new);
-            0
-        } else if b == v_old {
-            e[0] = a.min(v_new);
-            e[1] = a.max(v_new);
-            1
-        } else {
-            -1
-        }
+        super::collapse_topology::replace_endpoint(&mut self.edges[eid as usize], v_old, v_new)
     }
 
     /// Removing `t0` moves `t1` into its slot.
     pub(super) fn replace_edge_triangle(&mut self, eid: i32, t_old: i32, t_new: i32) -> i32 {
-        let e = &mut self.edges[eid as usize];
-        let (a, b) = (e[2], e[3]);
-        if a == t_old {
-            if t_new == INVALID_ID {
-                e[2] = b;
-                e[3] = INVALID_ID;
-            } else {
-                e[2] = t_new;
-            }
-            0
-        } else if b == t_old {
-            e[3] = t_new;
-            1
-        } else {
-            -1
-        }
+        super::collapse_topology::replace_face(&mut self.edges[eid as usize], t_old, t_new)
     }
 
     pub(super) fn replace_triangle_edge(&mut self, tid: i32, e_old: i32, e_new: i32) -> i32 {
-        let te = &mut self.triangle_edges[tid as usize];
-        for (j, e) in te.iter_mut().enumerate() {
-            if *e == e_old {
-                *e = e_new;
-                return j as i32;
-            }
-        }
-        -1
+        super::collapse_topology::replace_slot(&mut self.triangle_edges[tid as usize], e_old, e_new)
     }
 }

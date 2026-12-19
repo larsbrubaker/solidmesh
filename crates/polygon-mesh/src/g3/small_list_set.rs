@@ -24,6 +24,12 @@ pub(crate) struct SmallListSet {
 }
 
 impl SmallListSet {
+    pub(super) fn parts(&self, index: i32) -> (&[i32], &[i32], &[i32]) {
+        let list = &self.lists[index as usize];
+        let (front, back) = list.overflow.as_slices();
+        (&list.block, front, back)
+    }
+
     /// Room for `additional` more lists without growing past them.
     pub(crate) fn reserve_exact(&mut self, additional: usize) {
         self.lists.reserve_exact(additional);

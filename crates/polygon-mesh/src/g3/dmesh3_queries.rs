@@ -140,14 +140,7 @@ impl DMesh3 {
     }
 
     pub(crate) fn edge_other_v(&self, eid: i32, vid: i32) -> i32 {
-        let e = self.edges[eid as usize];
-        if e[0] == vid {
-            e[1]
-        } else if e[1] == vid {
-            e[0]
-        } else {
-            INVALID_ID
-        }
+        super::collapse_topology::opposite(self.edges[eid as usize], vid)
     }
 
     pub(crate) fn edge_other_t(&self, eid: i32, tid: i32) -> i32 {
@@ -162,7 +155,7 @@ impl DMesh3 {
     }
 
     pub(crate) fn tri_has_v(&self, tid: i32, vid: i32) -> bool {
-        self.triangles[tid as usize].contains(&vid)
+        super::collapse_topology::has_vertex(self.triangles[tid as usize], vid)
     }
 
     pub(crate) fn tri_has_sequential_v(&self, tid: i32, va: i32, vb: i32) -> bool {

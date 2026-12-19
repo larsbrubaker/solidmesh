@@ -206,3 +206,57 @@ fn rust_only_bowtie_and_compact_copy() {
     assert_eq!(c.get_triangle(0), [0, 1, 2]);
     assert_eq!(c.vertex(1), [-1.0, 0.0, 0.0]);
 }
+
+#[test]
+fn collapse_refuses_boundary_pinch_and_last_triangle_without_mutating() {
+    let mut m = square();
+    let before = (m.edges.clone(), m.triangles.clone());
+    assert_eq!(
+        m.collapse_edge(0, 2).0,
+        MeshResult::FailedInvalidNeighbourhood
+    );
+    assert_eq!((&m.edges, &m.triangles), (&before.0, &before.1));
+    assert_eq!(m.collapse_edge(0, 1).0, MeshResult::Ok);
+    assert_eq!(m.collapse_edge(0, 2).0, MeshResult::FailedCollapseTriangle);
+    check_valid(&m);
+}
+
+#[test]
+fn collapse_checks_shared_neighbors_in_every_overflow_segment() {
+    use super::collapse_topology::shared_edges;
+    let edges = [
+        [0, 1, 0, 1],
+        [0, 2, 0, -1],
+        [3, 0, 1, -1],
+        [1, 2, 0, -1],
+        [3, 1, 1, -1],
+        [0, 4, 2, -1],
+        [4, 1, 3, -1],
+    ];
+    let empty: &[i32] = &[];
+    let kept: &[i32] = &[0, 3, 4];
+    let extra: &[i32] = &[6];
+    let query = |parts| shared_edges(&edges, &[0, 1, 2, 5], parts, [0, 1, 2, 3]);
+    assert_eq!(query((kept, empty, empty)), Some((1, 2)));
+    for parts in [
+        (extra, kept, empty),
+        (kept, extra, empty),
+        (kept, empty, extra),
+    ] {
+        assert_eq!(query(parts), None);
+    }
+}
+
+#[test]
+fn collapse_relabels_only_the_first_matching_slot() {
+    use super::collapse_topology::*;
+    let mut t = [7, 3, 7];
+    assert_eq!(replace_slot(&mut t, 7, 2), 0);
+    assert_eq!(replace_slot(&mut t, 5, 1), -1);
+    assert_eq!(t, [2, 3, 7]);
+    let mut e = [1, 3, 7, 9];
+    assert_eq!(replace_endpoint(&mut e, 1, 4), 0);
+    assert_eq!(e, [3, 4, 7, 9]);
+    assert_eq!(replace_face(&mut e, 7, INVALID_ID), 0);
+    assert_eq!(e, [3, 4, 9, INVALID_ID]);
+}
