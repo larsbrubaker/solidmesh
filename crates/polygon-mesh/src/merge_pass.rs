@@ -35,7 +35,7 @@ pub(crate) open spec fn runs(s:Seq<Slot>,w:int,a:int,b:int) -> bool
 }
 
 // Extend a prefix consisting of whole runs by a final, possibly short run.
-proof fn extend(s:Seq<Slot>,t:Seq<Slot>,w:int,a:int,b:int,c:int)
+pub(crate) proof fn extend(s:Seq<Slot>,t:Seq<Slot>,w:int,a:int,b:int,c:int)
     requires 0 < w, 0 <= a <= b <= c <= b+w, b <= s.len(), c<=t.len(),
         runs(s,w,a,b), ordered(t,b,c), (b-a)%w==0,
         forall|i:int| 0 <= i < b ==> #[trigger] t[i]==s[i],
@@ -211,7 +211,7 @@ fn take_one(s: &[Slot], t: &mut Vec<Slot>, p: &mut MergePass) {
 #[cfg_attr(verus_keep_ghost,verus_spec(k =>
     requires state(s@,old(t)@,*old(p)),s.len()<=i32::MAX,
     ensures state(s@,final(t)@,*final(p)),final(p).width==old(p).width, final(t)@.len()==old(t)@.len()+k,
-        k <= budget, final(t)@.len() <= s.len(),
+        final(p).start <= s.len(), k <= budget, final(t)@.len() <= s.len(),
         (final(p).start==s.len()) == (final(t)@.len()==s.len()),
         final(p).start < s.len() ==> k==budget,
         final(p).start==s.len() ==> runs(final(t)@,2*final(p).width,0,s.len() as int)

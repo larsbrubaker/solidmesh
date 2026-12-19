@@ -128,3 +128,22 @@ fn resume_merges_at_run_boundaries_with_duplicates_and_short_tails() {
         assert_eq!(stepped_graph(&mesh, 0).0, mesh.get_mesh_edge_graph());
     }
 }
+
+#[test]
+fn changing_budgets_finish_once_even_on_empty_and_partial_runs() {
+    let budgets = [0, 7, 1, 0, 255, 257, 3, 63];
+    for n in [0, 1, 255, 256, 257, 511, 512, 513, 2049] {
+        let mut mesh = sheet(1025, 1);
+        mesh.faces.truncate(n);
+        let mut steps = MeshEdgeGraphSteps::new(&mesh);
+        let expected = mesh.get_mesh_edge_graph();
+        let result = budgets
+            .into_iter()
+            .cycle()
+            .take(2000)
+            .find_map(|budget| steps.step(budget));
+        assert_eq!(result, Some(expected), "face count {n}");
+        assert!(steps.step(0).is_none());
+        assert!(steps.step(usize::MAX).is_none());
+    }
+}

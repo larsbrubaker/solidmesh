@@ -9,134 +9,219 @@
 //! compare equal are equal, so every sort of them gives the same sequence. The graph is therefore
 //! the one `create` builds, however the work is cut up.
 
-use crate::adjacency::{self, MeshEdgeGraph, Slot};
+use crate::adjacency::{self, Face, MeshEdgeGraph, Slot};
+use crate::graph_runs::{self, RUN};
 use crate::merge_pass::{begin, merge_some, MergePass};
+#[cfg(not(verus_keep_ghost))]
 use crate::mesh::Mesh;
+#[cfg(verus_keep_ghost)]
+use crate::{
+    adjacency::{graph_of, prefix, sorted, uses, MAX_FACES},
+    merge_pass::{runs, state},
+};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
-/// The slots sorted in place as one run before the merges.
-const RUN_SLOTS: usize = 768;
-/// The work of sorting one slot inside its run, against one slot of a merge or the walk: a run's
-/// sort compares each slot about log2(`RUN_SLOTS`) times, a merge or the walk once.
+/// Sorting a run costs about log2(RUN) comparisons per slot.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const RUN_SORT_WORK: usize = 10;
-/// The work of one face's three slots, in the unit [`MeshEdgeGraphSteps::step`] is budgeted in.
-const SLOTS_PER_FACE: usize = 3;
 
-/// Where the build is.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
 enum Stage {
-    /// Pushing each face's three slots, from `next_face`.
-    Fill { next_face: usize },
-    /// Sorting the runs of `RUN_SLOTS` in place, from the run starting at `next`.
-    SortRuns { next: usize },
-    /// Merging pairs of sorted runs `width` long into `scratch`.
+    Fill(usize),
+    SortRuns(usize),
     Merge(MergePass),
-    /// Walking the sorted slots into the graph, from `next_slot`.
-    Walk { next_slot: usize },
-    /// The graph is built and answered.
+    Walk(usize),
     Done,
 }
 
-/// A mesh's [`MeshEdgeGraph`] being built a step at a time.
+/// A mesh's edge graph being built a step at a time.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct MeshEdgeGraphSteps<'a> {
-    mesh: &'a Mesh,
+    faces: &'a [Face],
     stage: Stage,
     slots: Vec<Slot>,
     scratch: Vec<Slot>,
     graph: MeshEdgeGraph,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+spec fn valid(b:MeshEdgeGraphSteps)->bool {
+    let s=b.slots@;
+    let n=3*b.faces.len();
+    let complete=s.len()==n && s.to_multiset()==uses(b.faces@).to_multiset();
+    &&& b.faces.len()<=MAX_FACES
+    &&& match b.stage {
+        Stage::Fill(i)=>graph_runs::filled(b.faces@,s,i as int) && prefix(b.graph,s,0),
+        Stage::SortRuns(i)=>complete && prefix(b.graph,s,0) &&
+            i<=n && i%RUN==0 && runs(s,RUN as int,0,i as int),
+        Stage::Merge(p)=>complete && prefix(b.graph,s,0) &&
+            0<p.width<n && b.scratch.len()<n && state(s,b.scratch@,p),
+        Stage::Walk(i)=>complete && sorted(s) && i<=n && prefix(b.graph,s,i as int),
+        Stage::Done=>true,
+    }
+}
+
+// Lexicographic order encoded in mathematical integers. Each possible
+// cursor fits below 2^31. Completed passes increase width before resetting
+// the scratch cursor, so every piece strictly lowers this rank.
+spec fn rank(b:MeshEdgeGraphSteps)->int {
+    let u=2147483648int;
+    match b.stage {
+        Stage::Fill(i)=>4*u*u-i,
+        Stage::SortRuns(i)=>3*u*u-i,
+        Stage::Merge(p)=>(2*u-p.width)*u-b.scratch.len(),
+        Stage::Walk(i)=>u-i,
+        Stage::Done=>0,
+    }
+}
+
+spec fn done(b:MeshEdgeGraphSteps)->bool { b.stage is Done }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> MeshEdgeGraphSteps<'a> {
-    /// The build of `mesh`'s edge graph, not yet started.
-    ///
     /// # Panics
-    /// If the three slots per face cannot be represented by signed 32-bit offsets.
+    /// If three slots per face cannot fit in signed 32-bit offsets.
+    #[cfg(not(verus_keep_ghost))]
     pub fn new(mesh: &'a Mesh) -> Self {
         adjacency::check_size(mesh.faces.len());
-        let slot_count = mesh.faces.len() * SLOTS_PER_FACE;
+        Self::start(&mesh.faces)
+    }
+
+    #[cfg_attr(verus_keep_ghost,verus_spec(b =>
+        requires faces.len()<=MAX_FACES,
+        ensures valid(b),!done(b),b.faces@==faces@,
+    ))]
+    fn start(faces: &'a [Face]) -> Self {
+        let count = faces.len() * 3;
         Self {
-            mesh,
-            stage: Stage::Fill { next_face: 0 },
-            slots: Vec::with_capacity(slot_count),
+            faces,
+            stage: Stage::Fill(0),
+            slots: Vec::with_capacity(count),
             scratch: Vec::new(),
-            graph: adjacency::empty_graph(slot_count),
+            graph: adjacency::empty_graph(count),
         }
     }
 
-    /// Does about `face_budget` faces' worth of the build (at least one piece of it): `Some` with
-    /// the graph from the step that finishes it, `None` while there is more to do. A face's worth
-    /// is pushing its three slots, sorting them in their run (a few times more), merging them
-    /// once per merge pass, or walking them into the graph. Not called again once it has
-    /// answered the graph.
-    pub fn step(&mut self, face_budget: usize) -> Option<MeshEdgeGraph> {
-        let mut work_left = face_budget.max(1).saturating_mul(SLOTS_PER_FACE);
-        while work_left > 0 {
-            let spent = match &mut self.stage {
-                Stage::Done => return None,
-                Stage::Fill { next_face } => {
-                    let start = *next_face;
-                    let end = adjacency::budget_end(
-                        start,
-                        work_left.div_ceil(SLOTS_PER_FACE),
-                        self.mesh.faces.len(),
-                    );
-                    for (face_index, face) in self.mesh.faces[start..end].iter().enumerate() {
-                        adjacency::add_face(&mut self.slots, face, start + face_index);
-                    }
-                    *next_face = end;
-                    if end == self.mesh.faces.len() {
-                        self.stage = Stage::SortRuns { next: 0 };
-                    }
-                    (end - start) * SLOTS_PER_FACE
-                }
-                Stage::SortRuns { next } => {
-                    let start = *next;
-                    let end = adjacency::budget_end(start, RUN_SLOTS, self.slots.len());
-                    adjacency::sort_slots(&mut self.slots[start..end]);
-                    *next = end;
-                    if end == self.slots.len() {
-                        self.after_pass(RUN_SLOTS);
-                    }
-                    (end - start) * RUN_SORT_WORK
-                }
-                Stage::Merge(pass) => {
-                    let merged = merge_some(&self.slots, &mut self.scratch, pass, work_left);
-                    if pass.start >= self.slots.len() {
-                        std::mem::swap(&mut self.slots, &mut self.scratch);
-                        let width = pass.width * 2;
-                        self.after_pass(width);
-                    }
-                    merged
-                }
-                Stage::Walk { next_slot } => {
-                    let start = *next_slot;
-                    let end = adjacency::budget_end(start, work_left, self.slots.len());
-                    for slot in start..end {
-                        adjacency::append_slot(&mut self.graph, &self.slots, slot);
-                    }
-                    *next_slot = end;
-                    if end == self.slots.len() {
-                        adjacency::finish(&mut self.graph, &self.slots);
-                        self.stage = Stage::Done;
-                        return Some(std::mem::take(&mut self.graph));
-                    }
-                    end - start
-                }
-            };
-            // Each piece does at least one unit, so the loop always ends.
-            work_left = work_left.saturating_sub(spent.max(1));
-        }
-        None
-    }
-
-    /// The stage after the runs are `width` long and sorted: another merge pass while more than
-    /// one run is left, else the walk.
+    #[cfg_attr(verus_keep_ghost,verus_spec(
+        requires old(self).slots.len()==3*old(self).faces.len()<=i32::MAX,
+            old(self).faces.len()<=MAX_FACES,
+            old(self).slots@.to_multiset()==uses(old(self).faces@).to_multiset(),
+            prefix(old(self).graph,old(self).slots@,0),
+            width>0, runs(old(self).slots@,width as int,0,old(self).slots.len() as int),
+        ensures valid(*final(self)),final(self).faces@==old(self).faces@,
+            !done(*final(self)),
+            match final(self).stage {
+                Stage::Walk(i)=>i==0, Stage::Merge(p)=>p.width==width, _=>false,
+            },
+    ))]
     fn after_pass(&mut self, width: usize) {
         if width >= self.slots.len() {
             self.scratch = Vec::new();
-            self.stage = Stage::Walk { next_slot: 0 };
+            self.stage = Stage::Walk(0);
         } else {
             self.scratch.clear();
             self.scratch.reserve(self.slots.len());
             self.stage = Stage::Merge(begin(width));
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost,verus_spec(r =>
+        requires valid(*old(self)), !done(*old(self)), work>0,
+        ensures valid(*final(self)),final(self).faces@==old(self).faces@,
+            0<=rank(*final(self))<rank(*old(self)),
+            r.1.is_some()==done(*final(self)),
+            r.1 matches Some(g) ==> graph_of(g,old(self).faces@),
+    ))]
+    fn piece(&mut self, work: usize) -> (usize, Option<MeshEdgeGraph>) {
+        let spent = match self.stage {
+            Stage::Done => return (0, None),
+            Stage::Fill(start) => {
+                let count = 1 + (work - 1) / 3;
+                let end = adjacency::budget_end(start, count, self.faces.len());
+                graph_runs::fill(self.faces, &mut self.slots, start, end);
+                self.stage = if end == self.faces.len() {
+                    Stage::SortRuns(0)
+                } else {
+                    Stage::Fill(end)
+                };
+                (end - start) * 3
+            }
+            Stage::SortRuns(start) => {
+                let end = graph_runs::sort_run(&mut self.slots, start);
+                if end == self.slots.len() {
+                    self.after_pass(RUN);
+                } else {
+                    self.stage = Stage::SortRuns(end);
+                }
+                (end - start) * RUN_SORT_WORK
+            }
+            Stage::Merge(mut p) => {
+                let merged = merge_some(&self.slots, &mut self.scratch, &mut p, work);
+                if p.start == self.slots.len() {
+                    std::mem::swap(&mut self.slots, &mut self.scratch);
+                    self.after_pass(p.width * 2);
+                } else {
+                    self.stage = Stage::Merge(p);
+                }
+                merged
+            }
+            Stage::Walk(start) => {
+                let end = adjacency::budget_end(start, work, self.slots.len());
+                graph_runs::walk(&mut self.graph, &self.slots, start, end);
+                if end == self.slots.len() {
+                    adjacency::finish(&mut self.graph, &self.slots);
+                    #[cfg(verus_keep_ghost)]
+                    proof! {assert(graph_of(self.graph,self.faces@));}
+                    self.stage = Stage::Done;
+                    let mut g = adjacency::empty_graph(0);
+                    std::mem::swap(&mut g, &mut self.graph);
+                    return (end - start, Some(g));
+                }
+                self.stage = Stage::Walk(end);
+                end - start
+            }
+        };
+        (spent, None)
+    }
+
+    /// Spend approximately the requested number of faces' worth of work.
+    /// Zero still advances. The completed graph is returned exactly once.
+    #[cfg(not(verus_keep_ghost))]
+    pub fn step(&mut self, face_budget: usize) -> Option<MeshEdgeGraph> {
+        self.advance(face_budget)
+    }
+
+    #[cfg_attr(verus_keep_ghost,verus_spec(r =>
+        requires valid(*old(self)),
+        ensures valid(*final(self)), final(self).faces@==old(self).faces@,
+            done(*old(self)) ==> done(*final(self)) && r.is_none(),
+            !done(*old(self)) ==> 0<=rank(*final(self))<rank(*old(self)),
+            r.is_some()==(!done(*old(self)) && done(*final(self))),
+            r matches Some(g) ==> graph_of(g,old(self).faces@),
+    ))]
+    fn advance(&mut self, budget: usize) -> Option<MeshEdgeGraph> {
+        if let Stage::Done = self.stage {
+            return None;
+        }
+        let mut work = budget.max(1).saturating_mul(3);
+        #[cfg_attr(verus_keep_ghost,verus_spec(
+            invariant valid(*self), !done(*self), self.faces@==old(self).faces@,
+                rank(*self)<=rank(*old(self)),work>0,
+            decreases work
+        ))]
+        loop {
+            let (spent, answer) = self.piece(work);
+            if answer.is_some() {
+                return answer;
+            }
+            work = work.saturating_sub(spent.max(1));
+            if work == 0 {
+                return None;
+            }
         }
     }
 }

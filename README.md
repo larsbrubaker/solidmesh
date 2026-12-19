@@ -188,11 +188,14 @@ as three floats and never inspected.
   IDs, and one visit per face across the seed scan. Tests cover discovery
   order, mesh reconstruction and cancellation. The geometric sliver filter
   is outside the proof.
-* The incremental builder shares the checked slot, run sort, row and budget
-  operations. Verus checks that a resumable merge of sorted runs respects
-  its budget, preserves every slot with multiplicity and produces sorted
-  runs of twice the width, including a short tail. The final pass agrees
-  with batch sorting. Tests cover the outer stage scheduler.
+* The [incremental builder](crates/polygon-mesh/src/mesh_edge_graph_steps.rs)
+  verifies each stage from filling the slots through sorting short runs,
+  resumable merging and writing the graph. Every unfinished call decreases
+  a nonnegative rank, including with a zero budget. The answer is delivered
+  once. [Graph uniqueness](verification/graph_unique.rs) establishes that
+  the edge endpoints, row offsets and face occurrences match the batch
+  builder exactly, including duplicate slots. The work budget is approximate
+  and does not bound wall-clock time.
 * The strict check sorts the three directed neighbor links contributed by
   each face. Verus checks the decision against the vertex-link predicate.
   The [coverage proof](verification/coverage.rs) establishes that the first
