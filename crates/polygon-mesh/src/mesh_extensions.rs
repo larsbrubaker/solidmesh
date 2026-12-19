@@ -7,7 +7,6 @@
 //! and removing textures, the max-plane projection, and the single-face projection
 //! `place_texture_on_face_projected`) are in `face_data.rs`.
 
-use solidmesh_math::Color;
 use solidmesh_math::{AxisAlignedBoundingBox, Plane, Vector3, Vector3Float};
 
 use crate::face::Face;
@@ -81,20 +80,7 @@ impl Mesh {
             }
         }
 
-        let total_faces = f_start + copy_from.faces.len();
-        if let Some(source_colors) = &copy_from.face_colors {
-            let mut colors = self.face_colors.take().unwrap_or_default();
-            if colors.len() < total_faces {
-                colors.resize(total_faces, Color::default());
-            }
-            let count = source_colors.len().min(copy_from.faces.len());
-            colors[f_start..f_start + count].copy_from_slice(&source_colors[..count]);
-            self.face_colors = Some(colors);
-        } else if let Some(colors) = &mut self.face_colors {
-            // target has face colors but source doesn't - extend with transparent (resize
-            // also truncates a longer array)
-            colors.resize(total_faces, Color::default());
-        }
+        self.copy_face_colors(copy_from, f_start, None);
     }
 
     /// An independent copy of the mesh - its own vertices, faces and per-face data - so that

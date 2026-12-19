@@ -211,3 +211,23 @@ fn copy_all_faces_between_uncolored_meshes_stays_uncolored() {
 
     assert!(destination.face_colors.is_none());
 }
+
+#[test]
+fn copy_faces_preserves_paint_and_keeps_unpainted_parts_visible() {
+    let plain = create_cube(2.0, 2.0, 2.0);
+    let mut painted = plain.clone();
+    let n = painted.faces.len();
+    let mut paint = half_red_half_blue(n);
+    paint[0] = Color::default(); // deliberately transparent paint must survive
+    painted.face_colors = Some(paint.clone());
+    for (mut dest, src, first) in [(plain.clone(), &painted, n), (painted.clone(), &plain, 0)] {
+        dest.copy_faces(src);
+        let colors = dest.face_colors.expect("mixed colors");
+        assert_eq!(colors.len(), 2 * n);
+        assert_eq!(&colors[first..first + n], &paint);
+        let other = n - first;
+        assert!(colors[other..other + n]
+            .iter()
+            .all(|c| *c == Mesh::UNCOLORED_FACE));
+    }
+}

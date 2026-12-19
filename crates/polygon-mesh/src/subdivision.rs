@@ -232,3 +232,25 @@ proof fn retained_pair(old_side:Seq<int>, later:Seq<int>)
     }
 }
 }
+
+// Single-plane clipping stores the three rotated original corners first,
+// then the intersections. A two-edge cut leaves a quad and a triangle.
+// The diagonal in the quad cancels, as does the seam when both halves stay.
+#[cfg_attr(verus_keep_ghost,verus_spec(t =>
+    requires 0<=b<=i32::MAX-4,
+    ensures t[0]==(b,(b+1) as i32,(b+3) as i32), t[1]==(b,(b+3) as i32,(b+4) as i32), t[2]==((b+3) as i32,(b+2) as i32,(b+4) as i32),
+        t[0].2==t[1].1 && t[0].0==t[1].0,
+        t[1].1==t[2].0 && t[1].2==t[2].2,
+))]
+pub(crate) fn two_edges(b: i32) -> [Triangle; 3] {
+    [(b, b + 1, b + 3), (b, b + 3, b + 4), (b + 3, b + 2, b + 4)]
+}
+
+#[cfg_attr(verus_keep_ghost,verus_spec(t =>
+    requires 0<=b<=i32::MAX-3,
+    ensures t[0]==(b,(b+3) as i32,(b+2) as i32), t[1]==((b+3) as i32,(b+1) as i32,(b+2) as i32),
+        t[0].1==t[1].0 && t[0].2==t[1].2,
+))]
+pub(crate) fn one_edge(b: i32) -> [Triangle; 2] {
+    [(b, b + 3, b + 2), (b + 3, b + 1, b + 2)]
+}

@@ -238,6 +238,14 @@ These are discrete guarantees. Floating-point classification, completeness
 of the computed crossing list, degenerate filtering and welding are outside
 this argument, so the defensive interpolation remains in place.
 
+The [attribute helpers](crates/polygon-mesh/src/attributes.rs) preserve
+vertex/UV pairs on reversal and restore each distinct corner key to its
+original UV under any permutation. Repeated keys use the first match.
+Copies use the source row when painted and white for missing rows,
+preserving deliberately transparent paint. Verus also checks the number
+and identity of parent entries appended for each split. Image lookups
+and barycentric interpolation remain covered by tests.
+
 The [winding check](crates/polygon-mesh/src/winding.rs) accepts exactly
 nonempty face lists with no self edges, no duplicate directed edges and a
 reverse for every directed edge. The edit proofs show its answer stays the

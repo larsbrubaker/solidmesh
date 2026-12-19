@@ -102,6 +102,7 @@
 mod adjacency;
 pub mod analysis_remesh;
 mod append;
+mod attributes;
 pub mod cancel;
 mod cap_boundary;
 mod centroid_color_index;

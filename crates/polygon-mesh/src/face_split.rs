@@ -129,33 +129,28 @@ impl Face {
                     let vi2 = (vi0 + 2) % 3;
                     // NaN counts as not positive.
                     let vi0_positive = dist[vi0] > 0.0;
+                    assert!(
+                        new_vertices.len() <= i32::MAX as usize - 5,
+                        "too many split vertices"
+                    );
+                    assert!(
+                        new_vertices.len() <= i32::MAX as usize - 4,
+                        "too many split vertices"
+                    );
                     let vertex_start = new_vertices.len() as i32;
                     new_vertices.push(v[vi0]);
                     new_vertices.push(v[vi1]);
                     new_vertices.push(v[vi2]);
                     clip_edge(vi1, new_vertices);
                     clip_edge(vi2, new_vertices);
+                    let [a, b, c] = crate::subdivision::two_edges(vertex_start);
+                    let mut emit = |(i, j, k)| new_faces.push(Face::new(i, j, k, new_vertices));
                     if !discard_faces_on_negative_side || vi0_positive {
-                        new_faces.push(Face::new(
-                            vertex_start,
-                            vertex_start + 1,
-                            vertex_start + 3,
-                            new_vertices,
-                        ));
-                        new_faces.push(Face::new(
-                            vertex_start,
-                            vertex_start + 3,
-                            vertex_start + 4,
-                            new_vertices,
-                        ));
+                        emit(a);
+                        emit(b);
                     }
                     if !discard_faces_on_negative_side || !vi0_positive {
-                        new_faces.push(Face::new(
-                            vertex_start + 3,
-                            vertex_start + 2,
-                            vertex_start + 4,
-                            new_vertices,
-                        ));
+                        emit(c);
                     }
                     return true;
                 }
@@ -178,21 +173,13 @@ impl Face {
                 new_vertices.push(v[vi1]);
                 new_vertices.push(v[vi2]);
                 clip_edge(vi0, new_vertices);
+                let [a, b] = crate::subdivision::one_edge(vertex_start);
+                let mut emit = |(i, j, k)| new_faces.push(Face::new(i, j, k, new_vertices));
                 if !discard_faces_on_negative_side || vi0_positive {
-                    new_faces.push(Face::new(
-                        vertex_start,
-                        vertex_start + 3,
-                        vertex_start + 2,
-                        new_vertices,
-                    ));
+                    emit(a);
                 }
                 if !discard_faces_on_negative_side || !vi0_positive {
-                    new_faces.push(Face::new(
-                        vertex_start + 3,
-                        vertex_start + 1,
-                        vertex_start + 2,
-                        new_vertices,
-                    ));
+                    emit(b);
                 }
                 return true;
             }

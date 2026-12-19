@@ -150,19 +150,16 @@ impl Mesh {
             None,
             false,
         ) {
-            let vertex_count = self.vertices.len() as i32;
             let mut keep = vec![true; self.faces.len()];
             keep[face_index] = false;
-            let (kept, mut source_face_index) = crate::topology_edits::select(&self.faces, &keep);
+            let (mut kept, mut source_face_index) =
+                crate::topology_edits::select(&self.faces, &keep);
+            assert!(
+                crate::append::append(&mut self.vertices, &mut kept, &new_vertices, &new_faces),
+                "split face exceeds signed mesh indices"
+            );
+            crate::attributes::children(&mut source_face_index, face_index as i32, new_faces.len());
             let source_faces = std::mem::replace(&mut self.faces, kept.into());
-            self.vertices.extend_from_slice(&new_vertices);
-            for mut face in new_faces {
-                face.v0 += vertex_count;
-                face.v1 += vertex_count;
-                face.v2 += vertex_count;
-                self.faces.push(face);
-                source_face_index.push(face_index as i32);
-            }
 
             // the pieces are cut out of the face that was split, so their UVs get interpolated
             let vertices = self.vertices.clone();
@@ -208,25 +205,27 @@ impl Mesh {
             ) {
                 // record the face for removal
                 keep[i] = false;
-                new_face_source.extend(std::iter::repeat_n(
+                crate::attributes::children(
+                    &mut new_face_source,
                     i as i32,
                     new_faces.len() - pieces_before,
-                ));
+                );
             }
         }
 
         let (mut kept_faces, mut source_face_index) =
             crate::topology_edits::select(&self.faces, &keep);
 
-        let vertex_count = self.vertices.len() as i32;
-        self.vertices.extend_from_slice(&new_vertices);
-        for (i, mut face) in new_faces.into_iter().enumerate() {
-            face.v0 += vertex_count;
-            face.v1 += vertex_count;
-            face.v2 += vertex_count;
-            kept_faces.push(face);
-            source_face_index.push(new_face_source[i]);
-        }
+        assert!(
+            crate::append::append(
+                &mut self.vertices,
+                &mut kept_faces,
+                &new_vertices,
+                &new_faces
+            ),
+            "split pieces exceed signed mesh indices"
+        );
+        source_face_index.extend(new_face_source);
 
         let source_faces = std::mem::replace(&mut self.faces, kept_faces.into());
 

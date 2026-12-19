@@ -167,12 +167,9 @@ impl Mesh {
         // texture comes out mirrored. Replaced rather than edited in place, because a
         // FaceTextureData can be shared with another face or mesh.
         if let Some(texture_data) = self.face_textures.get_mut(&(face_index as i32)) {
-            *texture_data = FaceTextureData::new(
-                texture_data.image.clone(),
-                texture_data.uv2,
-                texture_data.uv1,
-                texture_data.uv0,
-            );
+            let (a, b, c) =
+                crate::attributes::flip((texture_data.uv0, texture_data.uv1, texture_data.uv2));
+            *texture_data = FaceTextureData::new(texture_data.image.clone(), a, b, c);
         }
     }
 
@@ -434,9 +431,11 @@ impl Mesh {
             let v2 = mesh.vertices[face.v2 as usize].transform(matrix);
             let before_create = self.faces.len();
             self.create_face_f32(&[v0, v1, v2]);
-            for _ in before_create..self.faces.len() {
-                source_face_of_new_face.push(i);
-            }
+            crate::attributes::children(
+                &mut source_face_of_new_face,
+                i,
+                self.faces.len() - before_create,
+            );
         }
 
         // Even a collapsed source triangle can contribute vertices to the bounds.
@@ -455,25 +454,21 @@ impl Mesh {
             }
         }
 
+        self.copy_face_colors(mesh, f_start, Some(&source_face_of_new_face));
+    }
+
+    pub(crate) fn copy_face_colors(&mut self, mesh: &Mesh, start: usize, ids: Option<&[usize]>) {
         if mesh.face_colors.is_none() && self.face_colors.is_none() {
             return;
         }
-
-        let total_faces = self.faces.len();
-        let mut colors = self.face_colors.take().unwrap_or_default();
-        if colors.len() < total_faces {
-            colors.resize(total_faces, Self::UNCOLORED_FACE);
-        }
-
-        if let Some(source_colors) = &mesh.face_colors {
-            for (i, &source_face) in source_face_of_new_face.iter().enumerate() {
-                if source_face < source_colors.len() {
-                    colors[f_start + i] = source_colors[source_face];
-                }
-            }
-        }
-
-        self.face_colors = Some(colors);
+        let colors = self.face_colors.get_or_insert_with(Vec::new);
+        colors.resize(self.faces.len(), Self::UNCOLORED_FACE);
+        crate::attributes::fill(
+            &mut colors[start..],
+            mesh.face_colors.as_deref().unwrap_or_default(),
+            ids,
+            Self::UNCOLORED_FACE,
+        );
     }
 }
 

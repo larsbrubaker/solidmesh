@@ -316,3 +316,29 @@ fn append_ignores_unassigned_texture_keys() {
     dest.copy_faces(&source);
     assert!(dest.face_textures.is_empty());
 }
+
+#[test]
+fn restore_and_reverse_preserve_all_six_corner_permutations() {
+    let original = make_uv_is_position_triangle(10.0);
+    let saved = original.save_face_corner_textures();
+    for [a, b, c] in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let mut mesh = Mesh::new();
+        mesh.vertices = original.vertices.clone();
+        mesh.vertices[0].x = -0.0;
+        mesh.faces.add(a, b, c, &mesh.vertices);
+        mesh.restore_face_textures_from_corners(&saved);
+        assert_uvs_match_positions(&mesh, 10.0);
+        mesh.reverse_faces();
+        assert_uvs_match_positions(&mesh, 10.0);
+        mesh.reverse_faces();
+        assert_uvs_match_positions(&mesh, 10.0);
+        assert!(mesh.face_textures[&0].same_image(Some(&test_texture())));
+    }
+}

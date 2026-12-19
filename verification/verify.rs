@@ -10,6 +10,8 @@ mod adjacency;
 #[path = "../crates/polygon-mesh/src/append.rs"]
 mod append;
 mod append_closed;
+#[path = "../crates/polygon-mesh/src/attributes.rs"]
+mod attributes;
 #[path = "../crates/polygon-mesh/src/components.rs"]
 mod components;
 #[path = "../crates/clipper-library/src/clipper6/contribution.rs"]

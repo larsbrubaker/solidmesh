@@ -246,13 +246,9 @@ impl Mesh {
             };
             let (saved_corners, texture) = &saved[index];
             let saved_uvs = [texture.uv0, texture.uv1, texture.uv2];
-            let uv_at = |p: Vector3Float| {
-                let key = [f32_key(p.x), f32_key(p.y), f32_key(p.z)];
-                saved_corners
-                    .iter()
-                    .position(|c| [f32_key(c.x), f32_key(c.y), f32_key(c.z)] == key)
-                    .map_or(saved_uvs[0], |i| saved_uvs[i])
-            };
+            let key = |p: Vector3Float| (f32_key(p.x), f32_key(p.y), f32_key(p.z));
+            let keys = saved_corners.map(key);
+            let uv_at = |p| crate::attributes::restore(keys, saved_uvs, key(p));
             restored.insert(
                 face_index as i32,
                 FaceTextureData::new(
