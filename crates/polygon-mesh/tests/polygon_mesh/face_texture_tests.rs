@@ -342,3 +342,53 @@ fn restore_and_reverse_preserve_all_six_corner_permutations() {
         assert!(mesh.face_textures[&0].same_image(Some(&test_texture())));
     }
 }
+
+#[test]
+fn two_t_junctions_restore_a_closed_shell_with_paint_and_uvs_in_both_directions() {
+    for reversed in [false, true] {
+        let mut mesh = make_uv_is_position_triangle(10.0);
+        mesh.vertices.extend([
+            Vector3Float::new(0.0, 10.0, 0.0),
+            Vector3Float::new(3.0, 0.0, 0.0),
+            Vector3Float::new(7.0, 0.0, 0.0),
+        ]);
+        // Only the untextured side of edge 0-1 has been subdivided.
+        for [a, b, c] in [[1, 5, 3], [5, 4, 3], [4, 0, 3], [2, 1, 3], [0, 2, 3]] {
+            mesh.faces.add(a, b, c, &mesh.vertices);
+        }
+        let mut colors = vec![Color::BLUE; 6];
+        colors[0] = Color::RED;
+        mesh.face_colors = Some(colors);
+        if reversed {
+            mesh.reverse_faces();
+        }
+        assert!(!mesh.is_2_manifold());
+        mesh.repair_t_junctions(None, false, 0.1);
+        assert!(mesh.is_2_manifold());
+        assert!(mesh.is_closed_consistently_wound());
+        assert_eq!(mesh.vertices.len(), 6);
+        assert_eq!(mesh.faces.len(), 8);
+        assert_eq!(mesh.face_textures.len(), 3);
+        let paint = mesh.face_colors.as_ref().expect("face colors");
+        assert_eq!(paint.len(), 8);
+        for (i, face) in mesh.faces.iter().enumerate() {
+            let Some(data) = mesh.face_textures.get(&(i as i32)) else {
+                assert_eq!(paint[i], Color::BLUE);
+                continue;
+            };
+            assert_eq!(paint[i], Color::RED);
+            assert!(data.same_image(Some(&test_texture())));
+            assert_eq!(face.normal.y > 0.0, reversed);
+            for (id, uv) in [
+                (face.v0, data.uv0),
+                (face.v1, data.uv1),
+                (face.v2, data.uv2),
+            ] {
+                let point = mesh.vertices[id as usize];
+                assert_eq!(point.y, 0.0);
+                assert!((uv.x - point.x / 10.0).abs() < 1e-6);
+                assert!((uv.y - point.z / 10.0).abs() < 1e-6);
+            }
+        }
+    }
+}

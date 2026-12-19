@@ -2,15 +2,16 @@
 //! connected to gets that edge split at it, fanning the edge's faces from their opposite corners.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use solidmesh_math::fixed_tie_sort::introspective_sort;
 use solidmesh_math::ieee_math::{max_f32, min_f32};
 use solidmesh_math::{AxisAlignedBoundingBox, Vector3Float};
 
-use crate::face::{Face, FaceList};
+use crate::face::Face;
 use crate::mesh::Mesh;
 use crate::mesh_editing::ProgressCallback;
+use crate::{junction, subdivision};
 
 /// Where a vertex splits an edge: the vertex to use (-1 for a new one at
 /// `projection_point`) and its distance along the edge.
@@ -329,12 +330,11 @@ fn repair_t_junctions_pass(
         let mut edges_split = 0;
         let edges_to_split_count = edges_to_split.len();
 
-        let mut faces_to_remove: HashSet<i32> = HashSet::new();
+        let mut keep = vec![true; mesh.faces.len()];
         let mut new_faces_to_add: Vec<Face> = Vec::new();
         // which face each new face is a piece of, so the face colors and textures can follow
         let mut new_face_source: Vec<i32> = Vec::new();
         let mut new_vertices_to_add: Vec<Vector3Float> = Vec::new();
-        let mut vertex_index_mapping: HashMap<i32, i32> = HashMap::new();
 
         for (edge_index, split_infos) in edges_to_split.iter_mut() {
             let edge_to_split = &edges[*edge_index];
@@ -354,13 +354,10 @@ fn repair_t_junctions_pass(
                 let vertex_index = if split_info.vertex_index >= 0 {
                     split_info.vertex_index
                 } else {
-                    let temporary = -(new_vertices_to_add.len() as i32) - 1;
+                    let id = junction::projected(mesh.vertices.len(), new_vertices_to_add.len())
+                        .expect("too many vertices for signed T-junction indices");
                     new_vertices_to_add.push(split_info.projection_point);
-                    vertex_index_mapping.insert(
-                        temporary,
-                        (mesh.vertices.len() + new_vertices_to_add.len() - 1) as i32,
-                    );
-                    temporary
+                    id
                 };
 
                 if !split_sequence.contains(&vertex_index) {
@@ -377,97 +374,39 @@ fn repair_t_junctions_pass(
             }
 
             for &face_index in edge_to_split.faces() {
-                if faces_to_remove.contains(&face_index) {
+                let original = mesh.faces[face_index as usize];
+                let Some((tip, reverse)) = junction::frame(original, v_start_index, v_end_index)
+                else {
+                    continue;
+                };
+                if !junction::take(&mut keep, face_index as usize) {
                     continue;
                 }
 
-                let original_face = mesh.faces[face_index as usize];
-                faces_to_remove.insert(face_index);
-
-                let not_on_edge = |v: i32| v != v_start_index && v != v_end_index;
-                let v_opposite_index = if not_on_edge(original_face.v0) {
-                    original_face.v0
-                } else if not_on_edge(original_face.v1) {
-                    original_face.v1
-                } else if not_on_edge(original_face.v2) {
-                    original_face.v2
-                } else {
-                    continue;
-                };
-
-                let (f0, f1, f2) = (original_face.v0, original_face.v1, original_face.v2);
-                let edge_forward = if (f0 == v_start_index && f1 == v_end_index)
-                    || (f1 == v_start_index && f2 == v_end_index)
-                    || (f2 == v_start_index && f0 == v_end_index)
-                {
-                    true
-                } else if (f0 == v_end_index && f1 == v_start_index)
-                    || (f1 == v_end_index && f2 == v_start_index)
-                    || (f2 == v_end_index && f0 == v_start_index)
-                {
-                    false
-                } else {
-                    continue;
-                };
-
-                let get_actual_index = |idx: i32| -> i32 {
-                    if idx < 0 {
-                        vertex_index_mapping.get(&idx).copied().unwrap_or(idx)
-                    } else {
-                        idx
-                    }
-                };
-
-                // the position of an index that may be one of the not yet added vertices
-                let position_of = |idx: i32| -> Vector3Float {
-                    let vertex_count = mesh.vertices.len() as i32;
-                    if idx < 0 {
-                        new_vertices_to_add[(-idx - 1) as usize]
-                    } else if idx >= vertex_count {
-                        new_vertices_to_add[(idx - vertex_count) as usize]
-                    } else {
-                        mesh.vertices[idx as usize]
-                    }
-                };
-
+                let position = |id| junction::position(&mesh.vertices, &new_vertices_to_add, id);
                 for i in 0..split_sequence.len() - 1 {
-                    let seg_start = get_actual_index(split_sequence[i]);
-                    let seg_end = get_actual_index(split_sequence[i + 1]);
-
-                    if seg_start == seg_end
-                        || seg_start == v_opposite_index
-                        || seg_end == v_opposite_index
-                    {
+                    let a = split_sequence[i];
+                    let b = split_sequence[i + 1];
+                    let Some(child) = junction::child(
+                        &split_sequence,
+                        i,
+                        tip,
+                        reverse,
+                        mesh.vertices.len() + new_vertices_to_add.len(),
+                    ) else {
+                        continue;
+                    };
+                    // Keep geometric tests in projection order even on reversed faces.
+                    if position(a).get_area(position(b), position(tip)) < epsilon_sq {
                         continue;
                     }
-
-                    let p0 = position_of(seg_start);
-                    let p1 = position_of(seg_end);
-                    let p2 = mesh.vertices[v_opposite_index as usize];
-
-                    let area = p0.get_area(p1, p2);
-                    if area < epsilon_sq {
-                        continue;
-                    }
-
-                    // normals are calculated once the new vertices are in: a face's normal
-                    // cannot be computed while it names a vertex not yet added
-                    if edge_forward {
-                        new_faces_to_add.push(Face::with_normal(
-                            seg_start,
-                            seg_end,
-                            v_opposite_index,
-                            Vector3Float::ZERO,
-                        ));
-                    } else {
-                        new_faces_to_add.push(Face::with_normal(
-                            seg_end,
-                            seg_start,
-                            v_opposite_index,
-                            Vector3Float::ZERO,
-                        ));
-                    }
-                    new_face_source.push(face_index);
+                    subdivision::record(
+                        &mut new_faces_to_add,
+                        &mut new_face_source,
+                        face_index,
+                        child,
+                        Vector3Float::ZERO,
+                    );
                 }
             }
 
@@ -478,9 +417,7 @@ fn repair_t_junctions_pass(
             );
         }
 
-        if faces_to_remove.is_empty()
-            && new_faces_to_add.is_empty()
-            && new_vertices_to_add.is_empty()
+        if keep.iter().all(|&k| k) && new_faces_to_add.is_empty() && new_vertices_to_add.is_empty()
         {
             return !vertices_to_move.is_empty();
         }
@@ -489,35 +426,19 @@ fn repair_t_junctions_pass(
 
         mesh.vertices.extend_from_slice(&new_vertices_to_add);
 
-        for face in new_faces_to_add.iter_mut() {
-            if face.v0 < 0 {
-                face.v0 = vertex_index_mapping[&face.v0];
-            }
-            if face.v1 < 0 {
-                face.v1 = vertex_index_mapping[&face.v1];
-            }
-            if face.v2 < 0 {
-                face.v2 = vertex_index_mapping[&face.v2];
-            }
-        }
-
-        let mut final_faces = FaceList::new();
-        let mut source_face_index: Vec<i32> =
-            Vec::with_capacity(mesh.faces.len() + new_faces_to_add.len());
-        for (i, face) in mesh.faces.iter().enumerate() {
-            if !faces_to_remove.contains(&(i as i32)) {
-                final_faces.push(*face);
-                source_face_index.push(i as i32);
-            }
-        }
-
+        let (mut final_faces, mut source_face_index) =
+            crate::topology_edits::select(&mesh.faces, &keep);
+        assert!(
+            final_faces.len().saturating_add(new_faces_to_add.len()) <= i32::MAX as usize,
+            "too many repaired faces for signed indices"
+        );
         for face in new_faces_to_add.iter_mut() {
             face.calculate_normal(&mesh.vertices);
         }
 
         final_faces.extend(new_faces_to_add);
         source_face_index.extend(new_face_source);
-        let source_faces = std::mem::replace(&mut mesh.faces, final_faces);
+        let source_faces = std::mem::replace(&mut mesh.faces, final_faces.into());
 
         // the added faces are fans cut out of the faces they replaced, so their UVs come from
         // interpolating the source face's mapping at the new corners

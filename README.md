@@ -246,6 +246,13 @@ preserving deliberately transparent paint. Verus also checks the number
 and identity of parent entries appended for each split. Image lookups
 and barycentric interpolation remain covered by tests.
 
+[T-junction repair](crates/polygon-mesh/src/junction.rs) takes each
+source face at most once per pass. On a shared split chain, opposite faces
+walk every nondegenerate replacement segment in opposite directions.
+The checks cover distinct in-range child indices and lookup in the
+original and pending vertex arrays. Discovery, projection, area thresholds
+and whether the bounded passes find every junction remain geometric tests.
+
 The [winding check](crates/polygon-mesh/src/winding.rs) accepts exactly
 nonempty face lists with no self edges, no duplicate directed edges and a
 reverse for every directed edge. The edit proofs show its answer stays the

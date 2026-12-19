@@ -248,3 +248,41 @@ fn merge_vertices_follows_bridges_between_already_joined_vertices() {
         assert_eq!([f.v0, f.v1, f.v2], [0, 1, 2]);
     }
 }
+
+#[test]
+fn aggressive_t_junction_projects_a_new_vertex_without_moving_a_busy_one() {
+    let mut mesh = Mesh::new();
+    let point = |x, y| Vector3Float::new(x, y, 0.0);
+    let busy = point(5.0, 0.05);
+    mesh.vertices = vec![
+        point(0.0, 0.0),
+        point(10.0, 0.0),
+        point(5.0, -5.0),
+        busy,
+        point(6.0, 1.0),
+        point(6.0, 2.0),
+        point(5.0, 3.0),
+        point(4.0, 2.0),
+        point(4.0, 1.0),
+    ];
+    mesh.faces.add(0, 1, 2, &mesh.vertices);
+    for i in 0..5 {
+        mesh.faces.add(3, 4 + i, 4 + (i + 1) % 5, &mesh.vertices);
+    }
+    mesh.repair_t_junctions(None, true, 0.1);
+    assert!(mesh.vertices.contains(&busy));
+    let projected = mesh
+        .vertices
+        .iter()
+        .position(|&p| p == point(5.0, 0.0))
+        .expect("projected point") as i32;
+    assert_eq!(mesh.vertices.len(), 10);
+    assert_eq!(mesh.faces.len(), 7);
+    assert_eq!(
+        mesh.faces
+            .iter()
+            .filter(|f| [f.v0, f.v1, f.v2].contains(&projected))
+            .count(),
+        2
+    );
+}

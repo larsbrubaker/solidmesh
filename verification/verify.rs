@@ -12,6 +12,8 @@ mod append;
 mod append_closed;
 #[path = "../crates/polygon-mesh/src/attributes.rs"]
 mod attributes;
+#[path = "../crates/polygon-mesh/src/junction.rs"]
+mod junction;
 #[path = "../crates/polygon-mesh/src/components.rs"]
 mod components;
 #[path = "../crates/clipper-library/src/clipper6/contribution.rs"]
