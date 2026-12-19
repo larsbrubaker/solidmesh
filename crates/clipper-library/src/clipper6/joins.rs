@@ -123,18 +123,12 @@ impl Clipper {
         let op1b;
         if reverse1 {
             op1b = self.dup_out_pt(op1, false);
-            let op2b = self.dup_out_pt(op2, true);
-            self.out_pts[op1].prev = op2;
-            self.out_pts[op2].next = op1;
-            self.out_pts[op1b].next = op2b;
-            self.out_pts[op2b].prev = op1b;
+            self.dup_out_pt(op2, true);
+            super::ring::splice(&mut self.out_pts, op2, op1b);
         } else {
             op1b = self.dup_out_pt(op1, true);
             let op2b = self.dup_out_pt(op2, false);
-            self.out_pts[op1].next = op2;
-            self.out_pts[op2].prev = op1;
-            self.out_pts[op1b].prev = op2b;
-            self.out_pts[op2b].next = op1b;
+            super::ring::splice(&mut self.out_pts, op1, op2b);
         }
         self.joins[join].out_pt1 = op1;
         self.joins[join].out_pt2 = op1b;
@@ -513,7 +507,7 @@ impl Clipper {
                     if (self.poly_outs[inner].is_hole ^ self.reverse_solution)
                         == (self.area_out_pt(pts) > 0.0)
                     {
-                        self.reverse_poly_pt_links(pts);
+                        self.reverse_poly_pt_links(pts)?;
                     }
                 }
             } else {
@@ -542,12 +536,9 @@ impl Clipper {
         let idx = self.poly_outs[out_rec].idx;
         let start = self.ring_pts(out_rec)?;
         let mut op = start;
-        loop {
+        for _ in 0..self.point_count(Some(start))? {
             self.out_pts[op].idx = idx;
             op = self.out_pts[op].prev;
-            if op == start {
-                break;
-            }
         }
         Ok(())
     }
@@ -574,10 +565,7 @@ impl Clipper {
                         //split the polygon into two ...
                         let op3 = self.out_pts[op].prev;
                         let op4 = self.out_pts[op2].prev;
-                        self.out_pts[op].prev = op4;
-                        self.out_pts[op4].next = op;
-                        self.out_pts[op2].prev = op3;
-                        self.out_pts[op3].next = op2;
+                        super::ring::splice(&mut self.out_pts, op3, op4);
 
                         self.poly_outs[out_rec].pts = Some(op);
                         let out_rec2 = self.create_out_rec();

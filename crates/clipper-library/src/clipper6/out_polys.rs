@@ -151,10 +151,7 @@ impl Clipper {
             }
 
             let new_op = self.new_out_pt(self.poly_outs[out_rec].idx, pt);
-            self.out_pts[new_op].next = op;
-            self.out_pts[new_op].prev = op_prev;
-            self.out_pts[op_prev].next = new_op;
-            self.out_pts[op].prev = new_op;
+            super::ring::splice(&mut self.out_pts, op_prev, new_op);
             if to_front {
                 self.poly_outs[out_rec].pts = Some(new_op);
             }
@@ -328,36 +325,14 @@ impl Clipper {
         let p2_rt = self.out_pts[p2_lft].prev;
 
         //join e2 poly onto e1 poly and delete pointers to e2 ...
+        let reverse = self.edges[e1].side == self.edges[e2].side;
+        if reverse {
+            self.reverse_poly_pt_links(Some(p2_lft))?;
+        }
+        let tail = if reverse { p2_lft } else { p2_rt };
+        super::ring::splice(&mut self.out_pts, p1_rt, tail);
         if self.edges[e1].side == EdgeSide::Left {
-            if self.edges[e2].side == EdgeSide::Left {
-                //z y x a b c
-                self.reverse_poly_pt_links(Some(p2_lft));
-                self.out_pts[p2_lft].next = p1_lft;
-                self.out_pts[p1_lft].prev = p2_lft;
-                self.out_pts[p1_rt].next = p2_rt;
-                self.out_pts[p2_rt].prev = p1_rt;
-                self.poly_outs[out_rec1].pts = Some(p2_rt);
-            } else {
-                //x y z a b c
-                self.out_pts[p2_rt].next = p1_lft;
-                self.out_pts[p1_lft].prev = p2_rt;
-                self.out_pts[p2_lft].prev = p1_rt;
-                self.out_pts[p1_rt].next = p2_lft;
-                self.poly_outs[out_rec1].pts = Some(p2_lft);
-            }
-        } else if self.edges[e2].side == EdgeSide::Right {
-            //a b c z y x
-            self.reverse_poly_pt_links(Some(p2_lft));
-            self.out_pts[p1_rt].next = p2_rt;
-            self.out_pts[p2_rt].prev = p1_rt;
-            self.out_pts[p2_lft].next = p1_lft;
-            self.out_pts[p1_lft].prev = p2_lft;
-        } else {
-            //a b c x y z
-            self.out_pts[p1_rt].next = p2_lft;
-            self.out_pts[p2_lft].prev = p1_rt;
-            self.out_pts[p1_lft].prev = p2_rt;
-            self.out_pts[p2_rt].next = p1_lft;
+            self.poly_outs[out_rec1].pts = Some(if reverse { p2_rt } else { p2_lft });
         }
 
         self.poly_outs[out_rec1].bottom_pt = None;
@@ -391,41 +366,27 @@ impl Clipper {
         Ok(())
     }
 
-    pub(super) fn reverse_poly_pt_links(&mut self, pp: Option<usize>) {
-        let Some(pp) = pp else { return };
-        let mut pp1 = pp;
-        loop {
-            let pp2 = self.out_pts[pp1].next;
-            self.out_pts[pp1].next = self.out_pts[pp1].prev;
-            self.out_pts[pp1].prev = pp2;
-            pp1 = pp2;
-            if pp1 == pp {
-                break;
-            }
+    pub(super) fn reverse_poly_pt_links(&mut self, pp: Option<usize>) -> Result<(), ClipperError> {
+        if pp.is_some_and(|i| !super::ring::reverse(&mut self.out_pts, i)) {
+            return Err(ClipperError::OutRecHasNoPoints);
         }
+        Ok(())
     }
-
-    fn point_count(&self, pts: Option<usize>) -> usize {
-        let Some(pts) = pts else { return 0 };
-        let mut result = 0;
-        let mut p = pts;
-        loop {
-            result += 1;
-            p = self.out_pts[p].next;
-            if p == pts {
-                break;
-            }
+    pub(super) fn point_count(&self, pts: Option<usize>) -> Result<usize, ClipperError> {
+        let Some(i) = pts else { return Ok(0) };
+        match super::ring::count(&self.out_pts, i) {
+            0 => Err(ClipperError::OutRecHasNoPoints),
+            n => Ok(n),
         }
-        result
     }
 
     /// Each ring read backwards from its right-most point.
-    pub(super) fn build_result(&self, polyg: &mut Paths) {
+    pub(super) fn build_result(&self, polyg: &mut Paths) -> Result<(), ClipperError> {
         polyg.clear();
         for out_rec in &self.poly_outs {
             let Some(pts) = out_rec.pts else { continue };
+            let cnt = self.point_count(Some(pts))?;
             let mut p = self.out_pts[pts].prev;
-            let cnt = self.point_count(Some(p));
             if cnt < 2 {
                 continue;
             }
@@ -436,6 +397,7 @@ impl Clipper {
             }
             polyg.push(pg);
         }
+        Ok(())
     }
 
     /// Skip if an outermost polygon or already already points to the
@@ -461,12 +423,12 @@ impl Clipper {
         self.poly_outs[out_rec].first_left = orfl;
     }
 
-    pub(super) fn build_result2(&mut self, polytree: &mut PolyTree) {
+    pub(super) fn build_result2(&mut self, polytree: &mut PolyTree) -> Result<(), ClipperError> {
         polytree.clear();
 
         //add each output polygon/contour to polytree ...
         for i in 0..self.poly_outs.len() {
-            let cnt = self.point_count(self.poly_outs[i].pts);
+            let cnt = self.point_count(self.poly_outs[i].pts)?;
             let is_open = self.poly_outs[i].is_open;
             if (is_open && cnt < 2) || (!is_open && cnt < 3) {
                 continue;
@@ -503,6 +465,7 @@ impl Clipper {
                 polytree.add_child(PolyTree::ROOT, node);
             }
         }
+        Ok(())
     }
 
     pub(super) fn fixup_out_polyline(&mut self, out_rec: usize) {
@@ -517,11 +480,8 @@ impl Clipper {
                 if pp == last_pp {
                     last_pp = prev;
                 }
-                let tmp_pp = prev;
-                let next = self.out_pts[pp].next;
-                self.out_pts[tmp_pp].next = next;
-                self.out_pts[next].prev = tmp_pp;
-                pp = tmp_pp;
+                super::ring::bypass(&mut self.out_pts, pp);
+                pp = prev;
             }
         }
         if pp == self.out_pts[pp].prev {
@@ -556,8 +516,7 @@ impl Clipper {
                     && (!preserve_col || !pt2_is_between_pt1_and_pt3(pt_prev, pt, pt_next)))
             {
                 last_ok = None;
-                self.out_pts[prev].next = next;
-                self.out_pts[next].prev = prev;
+                super::ring::bypass(&mut self.out_pts, pp);
                 pp = prev;
             } else if Some(pp) == last_ok {
                 break;
@@ -574,19 +533,12 @@ impl Clipper {
     pub(super) fn dup_out_pt(&mut self, out_pt: usize, insert_after: bool) -> usize {
         let OutPt { idx, pt, .. } = self.out_pts[out_pt];
         let result = self.new_out_pt(idx, pt);
-        if insert_after {
-            let next = self.out_pts[out_pt].next;
-            self.out_pts[result].next = next;
-            self.out_pts[result].prev = out_pt;
-            self.out_pts[next].prev = result;
-            self.out_pts[out_pt].next = result;
+        let prev = if insert_after {
+            out_pt
         } else {
-            let prev = self.out_pts[out_pt].prev;
-            self.out_pts[result].prev = prev;
-            self.out_pts[result].next = out_pt;
-            self.out_pts[prev].next = result;
-            self.out_pts[out_pt].prev = result;
-        }
+            self.out_pts[out_pt].prev
+        };
+        super::ring::splice(&mut self.out_pts, prev, result);
         result
     }
 
@@ -596,7 +548,7 @@ impl Clipper {
         let Some(op_first) = op else { return 0.0 };
         let mut op = op_first;
         let mut a = 0.0;
-        loop {
+        for _ in 0..self.out_pts.len() {
             let prev = self.out_pts[self.out_pts[op].prev].pt;
             let pt = self.out_pts[op].pt;
             a += prev.x.wrapping_add(pt.x) as f64 * prev.y.wrapping_sub(pt.y) as f64;

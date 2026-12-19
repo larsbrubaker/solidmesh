@@ -18,6 +18,8 @@ mod junction;
 mod components;
 #[path = "../crates/clipper-library/src/clipper6/contribution.rs"]
 mod contribution;
+#[path = "../crates/clipper-library/src/clipper6/ring.rs"]
+mod ring;
 mod coverage;
 mod edits;
 mod incidence;

@@ -312,6 +312,14 @@ open subject lines and signed winding transitions. They assume unit crossing
 directions for closed edges, representable counts and normalized even-odd
 parity. The sweep's geometric ordering remains outside the proof.
 
+[Clipper 6 output rings](crates/clipper-library/src/clipper6/ring.rs) exchange
+successors and bypass removed points while preserving reciprocal links on
+the remaining linked nodes. Given a simple ring with reciprocal links,
+counting returns its exact length and reversal swaps each pair of links,
+preserving payloads and unrelated nodes. Both walks are bounded by the
+arena size. The proof assumes valid splice inputs and leaves the choice
+of which polygons to join to the clipping engine.
+
 The proofs rely on Verus, its solver and standard-library contracts, including
 tuple sorting and hash table operations. They assume successful allocation.
 Geometric repair decisions and Boolean operations are outside this proof.

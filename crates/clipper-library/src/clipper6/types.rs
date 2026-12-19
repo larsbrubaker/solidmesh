@@ -219,13 +219,7 @@ pub(super) struct OutRec {
 }
 
 /// A vertex of an output ring.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct OutPt {
-    pub idx: i32,
-    pub pt: IntPoint,
-    pub next: usize,
-    pub prev: usize,
-}
+pub(super) type OutPt = super::ring::Node<IntPoint>;
 
 /// A pending join of two output points. A ghost join has no `out_pt2` (nothing reads it).
 #[derive(Clone, Copy, Debug)]

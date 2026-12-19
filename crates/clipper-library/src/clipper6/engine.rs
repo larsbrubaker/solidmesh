@@ -106,10 +106,10 @@ impl Clipper {
         self.clip_fill_type = clip_fill_type;
         self.clip_type = clip_type;
         self.using_poly_tree = false;
-        let result = self.execute_internal();
-        if let Ok(true) = result {
-            self.build_result(solution);
-        }
+        let result = match self.execute_internal() {
+            Ok(true) => self.build_result(solution).map(|()| true),
+            other => other,
+        };
         self.dispose_all_poly_pts();
         result
     }
@@ -125,10 +125,10 @@ impl Clipper {
         self.clip_fill_type = clip_fill_type;
         self.clip_type = clip_type;
         self.using_poly_tree = true;
-        let result = self.execute_internal();
-        if let Ok(true) = result {
-            self.build_result2(polytree);
-        }
+        let result = match self.execute_internal() {
+            Ok(true) => self.build_result2(polytree).map(|()| true),
+            other => other,
+        };
         self.dispose_all_poly_pts();
         result
     }
@@ -179,7 +179,7 @@ impl Clipper {
                 continue;
             }
             if (out_rec.is_hole ^ self.reverse_solution) == (self.area_out_pt(Some(pts)) > 0.0) {
-                self.reverse_poly_pt_links(Some(pts));
+                self.reverse_poly_pt_links(Some(pts))?;
             }
         }
 

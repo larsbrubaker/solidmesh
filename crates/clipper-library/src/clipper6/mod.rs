@@ -27,6 +27,7 @@ mod joins;
 pub mod offset;
 mod out_polys;
 pub mod poly_tree;
+mod ring;
 pub mod statics;
 pub mod types;
 
