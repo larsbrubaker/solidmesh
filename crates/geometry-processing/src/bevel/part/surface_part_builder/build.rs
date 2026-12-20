@@ -196,6 +196,11 @@ impl BevelSurfacePartBuilder {
             hold_corner_cap_switches(self.routing.flat_ends, self.routing.corner_hole_fill);
 
         let mut contributing = self.the_rim_loops_of(building);
+        check(cancellation_token)?;
+        if let Some(answer) = self.rectangular_prism(&contributing, results) {
+            check(cancellation_token)?;
+            return Ok(answer);
+        }
         let mut refused_loops: IndexMap<i32, Vec<BevelLoopFailure>> = IndexMap::new();
 
         let for_legacy = self.the_loops_the_sections_decline(&contributing);

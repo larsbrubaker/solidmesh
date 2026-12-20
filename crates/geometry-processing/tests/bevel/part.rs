@@ -43,3 +43,5 @@ pub(crate) mod part_surface_part_builder_tests;
 pub(crate) mod part_tea_scoop_outside_fillet_tests;
 #[path = "part_touching_loops_tests.rs"]
 pub(crate) mod part_touching_loops_tests;
+#[path = "prism_tests.rs"]
+mod prism_tests;

@@ -304,6 +304,16 @@ reverse for every directed edge. The edit proofs show its answer stays the
 same under both compaction of in-range inputs and whole-mesh reversal,
 including when the original answer was false.
 
+For axis-aligned rectangular prisms, [simultaneous bevels](crates/geometry-processing/src/bevel/part/surface_part_builder/prism.rs)
+construct all twelve equal chamfers at once, with each corner at the
+intersection of three cutting planes. Parallel cuts that consume a full
+side share the tangent station. Oversized pairs offer the exact half-width
+after constructing and checking that fit. The [index proofs](crates/geometry-processing/src/bevel/part/surface_part_builder/prism_strip.rs)
+check the ideal half-setback coordinates, bounds, distinct corners and
+opposing wall and cap seams. The production path checks the rounded
+coordinates for outward faces and the output for strict manifoldness.
+Other shapes and selections continue through the general construction.
+
 For extrusion, bevel, sweep and revolve, the [cap check](crates/polygon-mesh/src/cap_boundary.rs)
 accepts exactly the directed boundary left by the triangles. It rejects
 self edges, duplicate directed edges and requests that cancel one another.

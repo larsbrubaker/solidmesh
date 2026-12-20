@@ -145,3 +145,6 @@ fn partition(faces: &[Face], n:usize)
 
 #[path = "../crates/polygon-mesh/src/cap_boundary.rs"]
 mod cap_boundary;
+
+#[path = "../crates/geometry-processing/src/bevel/part/surface_part_builder/prism_strip.rs"]
+mod prism_strip;
