@@ -22,6 +22,8 @@ mod contribution;
 mod ring;
 #[path = "../crates/polygon-mesh/src/g3/collapse_topology.rs"]
 mod collapse_topology;
+#[path = "../crates/polygon-mesh/src/g3/edge_patch.rs"]
+mod edge_patch;
 mod coverage;
 mod fans;
 mod isomorphism;

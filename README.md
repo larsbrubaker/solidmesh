@@ -240,6 +240,12 @@ copying between strict meshes preserves one fan per used vertex. The transformed
 `copy_all_faces` path creates separate vertices per face and is outside
 this closure guarantee.
 
+[Interior splits and flips](crates/polygon-mesh/src/g3/edge_patch.rs) reject
+a doubled triangle before allocating a vertex or changing any adjacency.
+With valid incident faces and a fresh split vertex, distinct opposite tips
+are necessary and sufficient to avoid duplicate new spokes in a split or a
+self-edge in a flip. This local test alone does not certify the whole mesh.
+
 [Dynamic mesh collapse](crates/polygon-mesh/src/g3/collapse_topology.rs)
 checks every incident edge against the kept vertex’s block and both overflow
 slices. Given valid incidence lists, the scan rejects exactly the unexpected

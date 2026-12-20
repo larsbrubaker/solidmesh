@@ -260,3 +260,35 @@ fn collapse_relabels_only_the_first_matching_slot() {
     assert_eq!(replace_face(&mut e, 7, INVALID_ID), 0);
     assert_eq!(e, [3, 4, 9, INVALID_ID]);
 }
+
+#[test]
+fn doubled_triangle_refuses_split() {
+    check_doubled(false);
+}
+#[test]
+fn doubled_triangle_refuses_flip() {
+    check_doubled(true);
+}
+fn check_doubled(flip: bool) {
+    for (a, b) in [(1, 2), (2, 0), (0, 1)] {
+        let mut m = DMesh3::default();
+        for p in [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]] {
+            m.append_vertex(p);
+        }
+        assert_eq!(m.append_triangle(0, 1, 2), 0);
+        assert_eq!(m.append_triangle(1, 0, 2), 1);
+        check_valid(&m);
+        assert!(m.is_closed());
+        let before = (m.edges.clone(), m.triangles.clone(), m.vertex_count());
+        let eid = m.find_edge(a, b);
+        let result = if flip {
+            m.flip_edge(eid).unwrap().0
+        } else {
+            m.split_edge(eid, 0.5).0
+        };
+        check_valid(&m);
+        assert_eq!(result, MeshResult::FailedFoundDuplicateTriangle);
+        assert_eq!(m.vertex_count(), before.2);
+        assert_eq!((m.edges, m.triangles), (before.0, before.1));
+    }
+}

@@ -43,6 +43,7 @@ mod dmesh_aabb_tree3_pairs;
 pub(crate) mod dsubmesh3;
 pub(crate) mod dynamic_priority_queue;
 pub(crate) mod edge_loop;
+mod edge_patch;
 pub(crate) mod fast_winding;
 pub(crate) mod implicit3d;
 pub(crate) mod index_priority_queue;

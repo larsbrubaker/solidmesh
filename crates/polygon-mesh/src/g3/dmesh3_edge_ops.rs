@@ -7,6 +7,7 @@ use super::dmesh3::{DMesh3, G3Exception, MeshResult, INVALID_ID};
 use super::dmesh3_queries::{
     find_edge_index_in_tri, find_tri_index, find_tri_other_vtx, orient_tri_edge_and_find_other_vtx,
 };
+use super::edge_patch;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct EdgeSplitInfo {
@@ -206,6 +207,9 @@ impl DMesh3 {
         }
         let t0tv = self.get_triangle(t0);
         let c = orient_tri_edge_and_find_other_vtx(&mut a, &mut b, &t0tv);
+        if c == INVALID_ID {
+            return (MeshResult::FailedBrokenTopology, split);
+        }
         if self.vertices_refcount.raw_ref_count(c) > 32764 {
             return (MeshResult::FailedHitValenceLimit, split);
         }
@@ -266,6 +270,12 @@ impl DMesh3 {
             // look up other triangle
             let t1tv = self.get_triangle(t1);
             let d = find_tri_other_vtx(a, b, &t1tv);
+            if d == INVALID_ID {
+                return (MeshResult::FailedBrokenTopology, split);
+            }
+            if !edge_patch::distinct_tips(c, d) {
+                return (MeshResult::FailedFoundDuplicateTriangle, split);
+            }
             if self.vertices_refcount.raw_ref_count(d) > 32764 {
                 return (MeshResult::FailedHitValenceLimit, split);
             }
@@ -285,8 +295,9 @@ impl DMesh3 {
             self.replace_tri_vertex(t1, b, f);
 
             // add two new triangles to close holes
-            let t2 = self.add_triangle_only([f, b, c], [INVALID_ID; 3]);
-            let t3 = self.add_triangle_only([f, d, b], [INVALID_ID; 3]);
+            let (u, v) = edge_patch::children(b, c, d, f);
+            let t2 = self.add_triangle_only(u, [INVALID_ID; 3]);
+            let t3 = self.add_triangle_only(v, [INVALID_ID; 3]);
             self.copy_triangle_group(t0, t2);
             self.copy_triangle_group(t1, t3);
 
@@ -361,6 +372,9 @@ impl DMesh3 {
             return Ok((MeshResult::FailedBrokenTopology, flip));
         }
 
+        if !edge_patch::distinct_tips(c, d) {
+            return Ok((MeshResult::FailedFoundDuplicateTriangle, flip));
+        }
         let flipped = self.find_edge(c, d);
         if flipped != INVALID_ID {
             return Ok((MeshResult::FailedFlippedEdgeExists, flip));
@@ -373,8 +387,9 @@ impl DMesh3 {
         let edb = self.find_tri_neighbour_edge(t1, d, b);
 
         // update triangles
-        self.triangles[t0 as usize] = [c, d, b];
-        self.triangles[t1 as usize] = [d, c, a];
+        let (u, v) = edge_patch::flipped(a, b, c, d);
+        self.triangles[t0 as usize] = u;
+        self.triangles[t1 as usize] = v;
 
         // update edge AB, which becomes flipped edge CD
         self.set_edge_vertices(eab, c, d);
