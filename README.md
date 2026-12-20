@@ -244,7 +244,15 @@ this closure guarantee.
 a doubled triangle before allocating a vertex or changing any adjacency.
 With valid incident faces and a fresh split vertex, distinct opposite tips
 are necessary and sufficient to avoid duplicate new spokes in a split or a
-self-edge in a flip. This local test alone does not certify the whole mesh.
+self-edge in a flip. The [patch proof](verification/patch.rs) transfers
+connectivity across a replacement with the same directed boundary. The
+[interior edit proofs](verification/interior.rs) apply it to the production
+triangle constructors. Starting from a strict mesh, a split with an unused
+vertex ID or a flip to an absent diagonal preserves the strict classifier
+for the whole output. This assumes opposite incident orientations, distinct
+tips, all other triangles retained and the live face list reflecting those
+edits. Face ordering and cyclic corner rotations are arbitrary. Dynamic
+allocation, edge tables, refcounts and geometry remain outside the proof.
 
 [Dynamic mesh collapse](crates/polygon-mesh/src/g3/collapse_topology.rs)
 checks every incident edge against the kept vertex’s block and both overflow

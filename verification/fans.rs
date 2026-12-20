@@ -267,7 +267,7 @@ pub(crate) open spec fn row(s:Seq<Link>,x:Link)->int {
     choose|i:int|0<=i<s.len() && #[trigger] s[i]==x
 }
 
-proof fn reorder(s:Seq<Link>,t:Seq<Link>)
+pub(crate) proof fn reorder(s:Seq<Link>,t:Seq<Link>)
     requires fans(s),s.len()==t.len(),forall|x:Link|s.contains(x)==t.contains(x),
     ensures fans(t),
 {

@@ -26,6 +26,8 @@ mod collapse_topology;
 mod edge_patch;
 mod coverage;
 mod fans;
+mod patch;
+mod interior;
 mod isomorphism;
 mod edits;
 mod incidence;
