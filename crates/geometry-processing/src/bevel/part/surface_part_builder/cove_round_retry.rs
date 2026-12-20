@@ -249,11 +249,11 @@ pub fn the_rim_cut_at_its_flips(
             }
         }
 
-        let mesh = {
+        let mut mesh = {
             let mesh = handle.borrow();
             the_mesh_of(&mesh.vertices, &the_kept_triangles(&mesh))
         };
-        if !surface_mesh_closure::is_closed(&mesh).0
+        if !surface_mesh_closure::finish(&mut mesh, &mut Vec::new()).0
             || crosses_itself(&mesh, pick.positions, pick.indices, cancellation_token)?
         {
             return Ok(None);

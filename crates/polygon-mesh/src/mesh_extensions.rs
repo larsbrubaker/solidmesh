@@ -202,6 +202,13 @@ impl Mesh {
         crate::strict::classify(&self.faces, self.vertices.len())
     }
 
+    /// Checks the same vertex-link condition as [Self::is_2_manifold].
+    /// A malformed triangle (repeated or out-of-range corner) gives
+    /// Err(None). Otherwise Err(Some(id)) names the first failed fan.
+    pub fn check_2_manifold(&self) -> Result<(), Option<i32>> {
+        crate::strict::diagnose(&self.faces, self.vertices.len())
+    }
+
     /// True when the faces close up into one consistently wound surface: every edge, on shared
     /// vertex indices, is walked exactly once in each direction by the faces around it, and no
     /// face repeats a vertex. Stricter than [`Self::is_manifold`], which counts faces per edge

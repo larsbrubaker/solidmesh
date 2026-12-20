@@ -306,6 +306,61 @@ proof fn advance(s: Seq<Link>, a: int, b: int)
 pub(crate) open spec fn strict(f: Seq<Face>, n: int) -> bool {
     valid_faces(f, n) && checked(canonical(f), 3 * f.len() as int)
 }
+
+// A failed fan identifies an actual source vertex even after sorting.
+// The bevel diagnostic uses that ID to look up its position.
+proof fn valid_center(f:Seq<Face>,n:int,i:int)
+    requires valid_faces(f,n),0<=i<canonical(f).len(),
+    ensures 0<=canonical(f)[i].0<n,
+{
+    let s=canonical(f);
+    let t=links(f);
+    let x=s[i];
+    assert(total_ordering(|x:Link,y:Link|le(x,y)));
+    t.lemma_sort_by_ensures(|x:Link,y:Link|le(x,y));
+    assert(s.contains(x));
+    to_multiset_contains(s,x);
+    to_multiset_contains(t,x);
+    assert(t.contains(x));
+    let j=choose|j:int|0<=j<t.len() && #[trigger] t[j]==x;
+    assert(valid(f[j/3],n));
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires faces.len() <= usize::MAX / 3,
+    ensures ok.is_ok() == strict(faces@, n as int),
+        (ok == Err(None)) == !valid_faces(faces@,n as int),
+        ok matches Err(Some(v)) ==> 0<=v<n,
+        ok matches Err(Some(v)) ==> exists|a:int,b:int| #![trigger group(canonical(faces@),a,b)] {
+            let s=canonical(faces@);
+            group(s,a,b) && s[a].0==v && (!unique(s,a,b) || !cycle(s,a,b))
+        },
+))]
+pub(crate) fn diagnose(faces: &[Face], n: usize) -> Result<(), Option<i32>> {
+    let s = match build_links(faces, n) {
+        Some(s) => s,
+        None => return Err(None),
+    };
+    let mut a = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant ordered(s@), boundary(s@, a as int), checked(s@, a as int),
+            valid_faces(faces@, n as int), s@ == canonical(faces@), s@.len() == 3 * faces@.len(),
+        decreases s.len() - a
+    ))]
+    while a < s.len() {
+        let b = group_end(&s, a);
+        if !distinct(&s, a, b) || !one_cycle(&s, a, b) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!checked(s@, s@.len() as int)); valid_center(faces@,n as int,a as int); }
+            return Err(Some(s[a].0));
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { advance(s@, a as int, b as int); }
+        a = b;
+    }
+    Ok(())
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
@@ -313,26 +368,5 @@ pub(crate) open spec fn strict(f: Seq<Face>, n: int) -> bool {
     ensures ok == strict(faces@, n as int),
 ))]
 pub(crate) fn classify(faces: &[Face], n: usize) -> bool {
-    let s = match build_links(faces, n) {
-        Some(s) => s,
-        None => return false,
-    };
-    let mut a = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant ordered(s@), boundary(s@, a as int), checked(s@, a as int),
-            s@ == canonical(faces@), s@.len() == 3 * faces@.len(),
-        decreases s.len() - a
-    ))]
-    while a < s.len() {
-        let b = group_end(&s, a);
-        if !distinct(&s, a, b) || !one_cycle(&s, a, b) {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(!checked(s@, s@.len() as int)); }
-            return false;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! { advance(s@, a as int, b as int); }
-        a = b;
-    }
-    true
+    diagnose(faces, n).is_ok()
 }

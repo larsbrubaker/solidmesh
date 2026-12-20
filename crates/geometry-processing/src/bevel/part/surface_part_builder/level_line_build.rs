@@ -272,8 +272,8 @@ impl BevelSurfacePartBuilder {
             };
             check(cancellation_token)?;
             if let Some(crest) = crest.filter(GapFillResult::filled) {
-                let mesh = the_answer_of(&crest);
-                if surface_mesh_closure::is_closed(&mesh).0
+                let mut mesh = the_answer_of(&crest);
+                if surface_mesh_closure::finish(&mut mesh, &mut Vec::new()).0
                     && !crosses_itself(&mesh, positions, indices, cancellation_token)?
                 {
                     level_line_routing::set_last_route(Some(format!(
@@ -391,8 +391,8 @@ impl BevelSurfacePartBuilder {
             )?;
             check(cancellation_token)?;
             if rounds_first.filled() {
-                let mesh = the_answer_of(&rounds_first);
-                if surface_mesh_closure::is_closed(&mesh).0
+                let mut mesh = the_answer_of(&rounds_first);
+                if surface_mesh_closure::finish(&mut mesh, &mut Vec::new()).0
                     && !crosses_itself(&mesh, positions, indices, cancellation_token)?
                 {
                     level_line_routing::set_last_route(Some(format!(
@@ -569,9 +569,11 @@ impl BevelSurfacePartBuilder {
         let mut mesh = the_answer_of(&filled);
         check(cancellation_token)?;
 
-        if !took_in_turn && !surface_mesh_closure::is_closed(&mesh).0 {
+        let mut closes = surface_mesh_closure::finish(&mut mesh, &mut Vec::new()).0;
+        if !took_in_turn && !closes {
             if let Some(after_the_closure) = the_chains_in_turn(&mut said_in_turn)? {
                 mesh = the_answer_of(&after_the_closure);
+                closes = surface_mesh_closure::finish(&mut mesh, &mut Vec::new()).0;
             }
         }
 
@@ -592,7 +594,7 @@ impl BevelSurfacePartBuilder {
         // Read on the answer, as the existing path reads its own: a construction that shares
         // every seam vertex by index either closes or has a defect in it. Here it falls THROUGH
         // rather than refusing, because the flag must never make a pick worse than it is today.
-        if !surface_mesh_closure::is_closed(&mesh).0 {
+        if !closes {
             if let Some(unflowed) = self.the_unflowed_size_refusal(
                 &gap,
                 pick,
@@ -635,7 +637,7 @@ impl BevelSurfacePartBuilder {
             took_in_turn = true;
             mesh = the_answer_of(&after_the_crossing);
             check(cancellation_token)?;
-            if !surface_mesh_closure::is_closed(&mesh).0 {
+            if !surface_mesh_closure::finish(&mut mesh, &mut Vec::new()).0 {
                 self.the_level_line_passes_it_on(
                     "existing: the level line's mesh intersects itself; in turn: the mesh did not close"
                         .to_string());

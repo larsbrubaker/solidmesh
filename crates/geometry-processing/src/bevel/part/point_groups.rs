@@ -368,10 +368,26 @@ pub fn build(
         results[i] = Some(row);
     }
 
-    Ok(built.mesh.map(|mesh| {
+    let mut answer = built.mesh.map(|mesh| {
         let mesh = mesh.borrow();
         the_mesh_of(mesh.vertices(), &the_kept_triangles(&mesh))
-    }))
+    });
+    if let Some(mesh) = &mut answer {
+        let (closed, at) =
+            crate::bevel::surface::surface_mesh_closure::finish(mesh, &mut Vec::new());
+        if !closed {
+            for &i in &pick_groups {
+                if let Some(row) = results[i].as_mut().filter(|row| !row.failed()) {
+                    row.failure = Some(BevelAdvisory::new(
+                        BevelAdvisoryCode::SurfaceResultNotClosed,
+                        vec![at.into()],
+                    ));
+                }
+            }
+            return Ok(None);
+        }
+    }
+    Ok(answer)
 }
 
 /// The largest shown size at which the pick builds (`built_at` answers

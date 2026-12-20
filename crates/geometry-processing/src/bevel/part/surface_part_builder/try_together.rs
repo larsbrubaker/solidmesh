@@ -202,7 +202,8 @@ impl BevelSurfacePartBuilder {
         // refusal is scoped by: a dropped loop is dropped and the pass RE-RUN without it, so if
         // what is left then closes the reading was right.
         let mut mesh = built.mesh;
-        let (closed, open_at) = surface_mesh_closure::is_closed(&mesh);
+        let mut blend = built.blend_faces;
+        let (closed, open_at) = surface_mesh_closure::finish(&mut mesh, &mut blend);
 
         if !closed {
             let reason = BevelAdvisory::new(
@@ -221,7 +222,7 @@ impl BevelSurfacePartBuilder {
             return Ok(attempt);
         }
 
-        self.blend_faces_of_the_last_build = built.blend_faces;
+        self.blend_faces_of_the_last_build = blend;
 
         self.carry_the_colours_over(&mut mesh);
 

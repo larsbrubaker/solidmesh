@@ -77,3 +77,39 @@ fn without(mesh: &Mesh, dropped: usize) -> Mesh {
 
     left
 }
+
+#[test]
+fn a_pinched_bevel_is_rejected_at_the_shared_vertex_even_with_all_edges_paired() {
+    let mut mesh = Mesh::new();
+    let tip = Vector3::new(5., 6., 7.);
+    mesh.vertices
+        .push(solidmesh_math::Vector3Float::from_vector3(tip));
+    for sign in [1., -1.] {
+        let first = mesh.vertices.len() as i32;
+        for i in 0..3 {
+            let mut p = tip;
+            p[i] += sign;
+            mesh.vertices
+                .push(solidmesh_math::Vector3Float::from_vector3(p));
+        }
+        let (a, b, c) = (first, first + 1, first + 2);
+        for [i, j, k] in [[0, b, a], [0, a, c], [0, c, b], [a, b, c]] {
+            if sign > 0. {
+                mesh.faces.add(i, j, k, &mesh.vertices);
+            } else {
+                mesh.faces.add(i, k, j, &mesh.vertices);
+            }
+        }
+    }
+    assert_eq!(surface_mesh_closure::open_edge_count(&mesh).0, 0);
+    assert_eq!(surface_mesh_closure::is_closed(&mesh), (false, tip));
+}
+
+#[test]
+fn the_bevel_gate_refuses_a_triangle_collapsed_by_float_storage() {
+    let mut mesh = platonic_solids::create_cube(20., 20., 20.);
+    let f = mesh.faces[0];
+    mesh.vertices[f.v1 as usize] = mesh.vertices[f.v0 as usize];
+    assert!(mesh.is_2_manifold());
+    assert!(!surface_mesh_closure::is_closed(&mesh).0);
+}

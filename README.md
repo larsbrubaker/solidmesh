@@ -198,9 +198,18 @@ as three floats and never inspected.
   and does not bound wall-clock time.
 * The strict check sorts the three directed neighbor links contributed by
   each face. Verus checks the decision against the vertex-link predicate.
+  A reported failing fan identifies an in-range vertex that fails that predicate.
   The [coverage proof](verification/coverage.rs) establishes that the first
   return at the full degree visits every link once and that every edge has
   a unique opposite traversal.
+
+Surface and point bevels check the stored triangles for finite, nonzero
+area and strict connectivity. Rounding can make adjacent points coincide
+or leave a straight triangle along a seam. Before publishing, the builder
+can contract those zero-length edges or split the adjacent triangle at
+the middle point. It checks the repaired result again and remaps blend
+faces. The geometric tests and repair are runtime checks. The proof of
+the classifier alone cannot rule out geometric self-intersections.
 
 The [edit proofs](verification/edits.rs) check the production
 [selection, compaction and reversal code](crates/polygon-mesh/src/topology_edits.rs).

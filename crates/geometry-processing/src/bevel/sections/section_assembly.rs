@@ -123,7 +123,7 @@ fn assemble(
             .map_err(SectionBuildRefusal::Refused)?;
     }
 
-    let blend_faces: Vec<i32> = (first_of_the_blend..faces.len())
+    let mut blend_faces: Vec<i32> = (first_of_the_blend..faces.len())
         .map(|i| i as i32)
         .collect();
 
@@ -131,12 +131,12 @@ fn assemble(
         faces.extend(seam.cut.triangles.iter().copied());
     }
 
-    let published = publish(pool, &faces);
+    let mut published = publish(pool, &faces);
 
     // A true answer is a CLOSED mesh, read here on the answer because no stage above can see it:
     // the cut, the rebuild and the loft each check what they make, and a gap between two of them -
     // the level tapered barrel's top rim, 228 open edges - passed all three.
-    let (closed, open_at) = surface_mesh_closure::is_closed(&published);
+    let (closed, open_at) = surface_mesh_closure::finish(&mut published, &mut blend_faces);
     if !closed {
         return Err(SectionBuildRefusal::Refused(BevelAdvisory::new(
             BevelAdvisoryCode::SurfaceResultNotClosed,
