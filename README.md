@@ -249,7 +249,8 @@ connectivity across a replacement with the same directed boundary. The
 [interior edit proofs](verification/interior.rs) apply it to the production
 triangle constructors. Starting from a strict mesh, a split with an unused
 vertex ID or a flip to an absent diagonal preserves the strict classifier
-for the whole output. This assumes opposite incident orientations, distinct
+for the whole output. Inserting an unused vertex into a single triangle
+and retaining all three child triangles also preserves strictness. This assumes opposite incident orientations, distinct
 tips, all other triangles retained and the live face list reflecting those
 edits. Face ordering and cyclic corner rotations are arbitrary. Dynamic
 allocation, edge tables, refcounts and geometry remain outside the proof.

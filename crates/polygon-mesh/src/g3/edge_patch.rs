@@ -42,3 +42,10 @@ fn interior(a:i32,b:i32,c:i32,d:i32,x:i32)
     assert(ok==(!(u[0]==v[0] && u[2]==v[1]) && !(u[0]==v[1] && u[2]==v[0])));
 }
 }
+
+#[cfg_attr(verus_keep_ghost,verus_spec(r =>
+    ensures r[0]==[t[0],t[1],x], r[1]==[t[1],t[2],x], r[2]==[t[2],t[0],x],
+))]
+pub(super) fn inset(t: [i32; 3], x: i32) -> [[i32; 3]; 3] {
+    [[t[0], t[1], x], [t[1], t[2], x], [t[2], t[0], x]]
+}

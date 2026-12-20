@@ -479,12 +479,13 @@ impl DMesh3 {
         self.vertices_refcount.increment(center, 3);
 
         // old triangle becomes tri along first edge
-        self.triangles[tid as usize] = [tv[0], tv[1], center];
+        let [first, second, third] = edge_patch::inset(tv, center);
+        self.triangles[tid as usize] = first;
         self.triangle_edges[tid as usize] = [te[0], eb_c, ea_c];
 
         // add two new triangles
-        let t1 = self.add_triangle_only([tv[1], tv[2], center], [te[1], ec_c, eb_c]);
-        let t2 = self.add_triangle_only([tv[2], tv[0], center], [te[2], ea_c, ec_c]);
+        let t1 = self.add_triangle_only(second, [te[1], ec_c, eb_c]);
+        let t2 = self.add_triangle_only(third, [te[2], ea_c, ec_c]);
 
         // second and third edges of original tri have neighbours
         self.replace_edge_triangle(te[1], tid, t1);

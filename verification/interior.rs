@@ -339,3 +339,104 @@ fn flip_edit(a:i32,b:i32,c:i32,d:i32,Ghost(f):Ghost<Seq<Face>>,
     Some((u,v))
 }
 }
+
+verus! {
+// Replace one triangle with the three triangles formed by joining an
+// unused vertex to all its corners. No barycentric assumption is needed.
+spec fn star(a:i32,b:i32,c:i32,x:i32)->Seq<Link> {
+    corners([a,b,x])+corners([b,c,x])+corners([c,a,x])
+}
+
+proof fn star_shape(a:i32,b:i32,c:i32,x:i32,v:i32,w:i32)
+    requires quad(a,b,c,x),
+    ensures ({
+        let t=star(a,b,c,x);
+        let u=corners([a,b,c]);
+        let spoke=(v==x && (w==a || w==b || w==c))||(w==x && (v==a || v==b || v==c));
+        &&& rim(u,v,w,true)==rim(t,v,w,true)
+        &&& rim(u,v,w,false)==rim(t,v,w,false)
+        &&& (hit(t,v,w,true) && hit(t,v,w,false))==spoke
+        &&& center(t,v)==(center(u,v)||v==x)
+    }),
+{
+    let t=star(a,b,c,x);
+    let u=corners([a,b,c]);
+    assert(u[0]==(a,b,c) && u[1]==(b,c,a) && u[2]==(c,a,b));
+    assert(t[0]==(a,b,x) && t[1]==(b,x,a) && t[2]==(x,a,b));
+    assert(t[3]==(b,c,x) && t[4]==(c,x,b) && t[5]==(x,b,c));
+    assert(t[6]==(c,a,x) && t[7]==(a,x,c) && t[8]==(x,c,a));
+}
+
+proof fn star_local(a:i32,b:i32,c:i32,x:i32)
+    requires quad(a,b,c,x),
+    ensures distinct(star(a,b,c,x)),forall|v:i32|#[trigger] connected(star(a,b,c,x),v),
+{
+    let t=star(a,b,c,x);
+    assert forall|i:int,j:int| #![trigger t[i],t[j]] 0<=i<t.len() && 0<=j<t.len() &&
+        t[i].0==t[j].0 && (t[i].1==t[j].1 || t[i].2==t[j].2) implies i==j by {}
+    assert forall|v:i32|#[trigger] connected(t,v) by {
+        assert forall|p:spec_fn(i32)->bool|#[trigger] uncut(t,v,p) implies
+            forall|i:int,j:int| #![trigger t[i],t[j]] 0<=i<t.len() && 0<=j<t.len()
+            && t[i].0==v && t[j].0==v ==> p(t[i].1)==p(t[j].1) by {
+            assert(t[0]==(a,b,x) && t[1]==(b,x,a) && t[2]==(x,a,b));
+            assert(t[3]==(b,c,x) && t[4]==(c,x,b) && t[5]==(x,b,c));
+            assert(t[6]==(c,a,x) && t[7]==(a,x,c) && t[8]==(x,c,a));
+        }
+    }
+}
+
+proof fn star_fans(a:i32,b:i32,c:i32,x:i32,r:Seq<Link>)
+    requires quad(a,b,c,x),fans(corners([a,b,c])+r),
+        forall|i:int|0<=i<r.len() ==> (#[trigger] r[i]).0!=x && r[i].1!=x && r[i].2!=x,
+    ensures fans(star(a,b,c,x)+r),
+{
+    let u=corners([a,b,c]);
+    let t=star(a,b,c,x);
+    star_local(a,b,c,x);
+    assert forall|v:i32,w:i32,o:bool| #[trigger] rim(u,v,w,o)==rim(t,v,w,o) by {
+        star_shape(a,b,c,x,v,w);
+    }
+    assert forall|v:i32,w:i32| #[trigger] touches(r,v,w) implies !(hit(t,v,w,true) && hit(t,v,w,false)) by {
+        star_shape(a,b,c,x,v,w);
+    }
+    assert forall|v:i32| #[trigger] center(t,v) && center(r,v) implies center(u,v) by {
+        star_shape(a,b,c,x,v,v);
+    }
+    replace(u,t,r);
+}
+
+fn poke_edit(t:[i32;3],x:i32,Ghost(f):Ghost<Seq<Face>>,Ghost(r):Ghost<Seq<Link>>,
+    Ghost(n):Ghost<int>)->(out:[[i32;3];3])
+    requires strict(f,n),layout(f,corners(t)+r),0<=x<n,
+        forall|i:int|0<=i<f.len() ==> (#[trigger] f[i]).v0!=x && f[i].v1!=x && f[i].v2!=x,
+    ensures forall|g:Seq<Face>| #[trigger] layout(g,corners(out[0])+corners(out[1])+corners(out[2])+r) ==> strict(g,n),
+{
+    let out=inset(t,x);
+    proof {
+        let (a,b,c)=(t[0],t[1],t[2]);
+        let s=corners(t)+r;
+        let y=star(a,b,c,x)+r;
+        unpack(f,s,n);
+        assert forall|i:int|0<=i<s.len() implies (#[trigger] s[i]).0!=x && s[i].1!=x && s[i].2!=x by {
+            assert(s.contains(s[i]));
+            assert(links(f).contains(s[i]));
+            let j=row(links(f),s[i]);
+            assert(links(f)[j]==s[i]);
+            assert(f[j/3].v0!=x);
+        }
+        assert(sound(s[0],n));
+        assert forall|i:int|0<=i<r.len() implies (#[trigger] r[i]).0!=x && r[i].1!=x && r[i].2!=x by {
+            assert(s[3+i]==r[i]);
+        }
+        assert(t =~= [a,b,c]);
+        star_fans(a,b,c,x,r);
+        assert forall|i:int|0<=i<y.len() implies sound(#[trigger] y[i],n) by {
+            if i>=9 {assert(y[i]==s[i-6]);}
+        }
+        assert forall|g:Seq<Face>| #[trigger] layout(g,y) implies strict(g,n) by {
+            pack(g,y,n);
+        }
+    }
+    out
+}
+}

@@ -320,6 +320,9 @@ fn check_strict(m: &DMesh3) {
 #[test]
 fn strict_fans_survive_interior_edits_and_id_reuse() {
     for n in [4, 8, 9, 17] {
+        let mut inserted = bipyramid(n);
+        assert_eq!(inserted.poke_triangle(0, [1.0 / 3.0; 3]).0, MeshResult::Ok);
+        check_strict(&inserted);
         let mut m = bipyramid(n);
         check_strict(&m);
         let equator = m.find_edge(2, 3);
