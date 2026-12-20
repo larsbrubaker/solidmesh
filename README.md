@@ -316,7 +316,10 @@ including when the original answer was false.
 For axis-aligned rectangular prisms, [simultaneous bevels](crates/geometry-processing/src/bevel/part/surface_part_builder/prism.rs)
 construct all twelve equal chamfers at once, with each corner at the
 intersection of three cutting planes. Parallel cuts that consume a full
-side share the tangent station. Oversized pairs offer the exact half-width
+side share the tangent station. The default keeps MatterCAD’s crest and
+size-search behavior for two opposing edges. SolidCraft callers can use
+`bevel_part_with_tangent_limit` to stop at tangency instead. In that mode,
+oversized pairs offer the exact half-width
 after constructing and checking that fit. The [index proofs](crates/geometry-processing/src/bevel/part/surface_part_builder/prism_strip.rs)
 check the ideal half-setback coordinates, bounds, distinct corners and
 opposing wall and cap seams. The production path checks the rounded

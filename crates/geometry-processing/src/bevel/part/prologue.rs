@@ -185,6 +185,15 @@ pub fn build_edges(
     cancel: &CancelToken,
     progress: Option<BevelProgressReport>,
 ) -> Result<BevelPartOutcome, BevelPartError> {
+    build_edges_policy(request, cancel, progress, false)
+}
+
+pub(super) fn build_edges_policy(
+    request: &BevelPartRequest,
+    cancel: &CancelToken,
+    progress: Option<BevelProgressReport>,
+    tangent_limit: bool,
+) -> Result<BevelPartOutcome, BevelPartError> {
     let shared = match prepare(request) {
         PreparedPart::Refused(outcome) => return Ok(*outcome),
         PreparedPart::Ready(shared) => *shared,
@@ -224,5 +233,6 @@ pub fn build_edges(
     );
     surface.set_size_search_budget_ms(request.size_search_budget_ms);
     surface.set_routing(request.routing);
+    surface.tangent_limit = tangent_limit;
     Ok(surface.build(cancel)?)
 }

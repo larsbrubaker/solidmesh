@@ -12,7 +12,7 @@ use solidmesh_math::{Color, Vector3};
 use solidmesh_mesh::{CancelToken, Mesh};
 
 use super::answer_mesh::the_mesh_of;
-use super::prologue::build_edges;
+use super::prologue::build_edges_policy;
 use super::shown_size::the_shown_size;
 use super::surface_part_builder::level_line_kernel_handoff::the_kept_triangles;
 use super::{BevelPartError, BevelPartOutcome, BevelPartRequest, BevelProgressReport};
@@ -87,6 +87,15 @@ pub fn build_part(
     cancellation_token: &CancelToken,
     progress: Option<BevelProgressReport>,
 ) -> Result<BevelPartOutcome, BevelPartError> {
+    build_part_policy(request, cancellation_token, progress, false)
+}
+
+pub(super) fn build_part_policy(
+    request: &BevelPartRequest,
+    cancellation_token: &CancelToken,
+    progress: Option<BevelProgressReport>,
+    tangent_limit: bool,
+) -> Result<BevelPartOutcome, BevelPartError> {
     let groups = request.groups.as_slice();
     let point_indices: Vec<usize> = (0..groups.len())
         .filter(|&i| groups[i].selection_kind == BevelSelectionKind::Point)
@@ -101,7 +110,7 @@ pub fn build_part(
             groups: edge_indices.iter().map(|&i| groups[i].clone()).collect(),
             ..request.clone()
         };
-        let built = build_edges(&edge_request, cancellation_token, progress)?;
+        let built = build_edges_policy(&edge_request, cancellation_token, progress, tangent_limit)?;
         for row in built.group_results.iter().flatten() {
             let index = edge_indices[row.group_index as usize];
             let mut row = row.clone();

@@ -1,7 +1,8 @@
 //! Closed-form regression checks for SolidCraft #3655 and #199.
 use crate::mesh_measurements::signed_volume;
 use solidmesh::{
-    bevel_part, pick, BevelPartRequest, BevelSelectionKind, FaceGroup, FeatureEdgeSet,
+    bevel_part, bevel_part_with_tangent_limit, pick, BevelPartRequest, BevelSelectionKind,
+    FaceGroup, FeatureEdgeSet,
 };
 use solidmesh_mesh::{solids::platonic_solids::create_cube, CancelToken, Mesh};
 use std::sync::Arc;
@@ -93,7 +94,12 @@ fn oversized_rib_cuts_offer_an_exact_buildable_fit_on_each_axis() {
         for round in [false, true] {
             let mut request =
                 BevelPartRequest::new(Some(m.clone()), groups.clone(), 3., 16, round, 20.);
-            let out = bevel_part(request.clone(), &CancelToken::new(), None).unwrap();
+            if round {
+                let crest = bevel_part(request.clone(), &CancelToken::new(), None).unwrap();
+                assert!(crest.mesh.unwrap().is_2_manifold());
+            }
+            let out =
+                bevel_part_with_tangent_limit(request.clone(), &CancelToken::new(), None).unwrap();
             assert!(out.mesh.is_none());
             for row in out.group_results {
                 let row = row.unwrap();
@@ -101,7 +107,7 @@ fn oversized_rib_cuts_offer_an_exact_buildable_fit_on_each_axis() {
                 assert_eq!(row.largest_size_that_fits, Some(2.));
             }
             request.size = 2.;
-            let out = bevel_part(request, &CancelToken::new(), None).unwrap();
+            let out = bevel_part_with_tangent_limit(request, &CancelToken::new(), None).unwrap();
             let mesh = out.mesh.unwrap();
             assert!(mesh.is_2_manifold());
             let area = if round {

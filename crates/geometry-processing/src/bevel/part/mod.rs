@@ -39,7 +39,7 @@ mod shown_size;
 pub mod surface_part_builder;
 pub mod touching_loops;
 
-pub use entry_point::bevel_part;
+pub use entry_point::{bevel_part, bevel_part_with_tangent_limit};
 pub use error::{BevelBuildFailure, BevelBuildFailureKind, BevelPartError};
 pub use outcome::BevelPartOutcome;
 pub use pick_memo::BevelPickMemo;

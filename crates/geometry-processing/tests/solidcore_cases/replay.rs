@@ -1,7 +1,7 @@
 //! Replays one case's steps with solidmesh's production code at one resolution: boxes from
 //! `platonic_solids::create_cube`, cylinders, extrusions and revolves from `outline_to_mesh`, the
 //! booleans from `csg::boolean_processing::do_array`, and every fillet and chamfer through
-//! `solidmesh::bevel_part`.
+//! `solidmesh::bevel_part_with_tangent_limit`.
 //!
 //! A fillet or chamfer step names its edges by points on them. Each point picks the feature edge
 //! of the part's pick data (`BevelPickData`, the welded working copy at the operation's bend
@@ -29,7 +29,10 @@ use solidmesh::mesh::csg::{BooleanOptions, CsgModes};
 use solidmesh::mesh::processors::outline_to_mesh::{extrude_contours, revolve_contours};
 use solidmesh::mesh::solids::platonic_solids::create_cube;
 use solidmesh::mesh::{CancelToken, Mesh};
-use solidmesh::{bevel_part, pick, BevelPartRequest, BevelPickData, BevelSelectionKind, FaceGroup};
+use solidmesh::{
+    bevel_part_with_tangent_limit, pick, BevelPartRequest, BevelPickData, BevelSelectionKind,
+    FaceGroup,
+};
 
 use crate::case_file::{Built, Case, MirrorAxis, Step};
 use crate::mesh_measurements::signed_volume;
@@ -617,7 +620,8 @@ fn bevel(
         round,
         BEND_THRESHOLD_DEGREES,
     );
-    let outcome = bevel_part(request, &CancelToken::new(), None)
+    // SolidCraft refuses overlapping rails even where MatterCAD permits a crest.
+    let outcome = bevel_part_with_tangent_limit(request, &CancelToken::new(), None)
         .map_err(|e| format!("bevel_part could not run: {e:?}"))?;
 
     let mut codes = Vec::new();

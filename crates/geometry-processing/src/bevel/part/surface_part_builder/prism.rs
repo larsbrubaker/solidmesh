@@ -133,7 +133,12 @@ impl Prism {
         Some(mesh)
     }
 
-    fn meeting_profiles(&self, size: f64, segments: i32) -> Option<(Mesh, f64, Vector3)> {
+    fn meeting_profiles(
+        &self,
+        size: f64,
+        segments: i32,
+        tangent_limit: bool,
+    ) -> Option<(Mesh, f64, Vector3)> {
         let axis = self.picked.iter().position(|row| row.contains(&true))?;
         if self
             .picked
@@ -164,7 +169,7 @@ impl Prism {
         }
         // Only handle profiles meeting across a complete face. Allow partial builds
         // and unrelated picks to keep their normal per-group decisions.
-        if size < limit || !limit.is_finite() {
+        if size < limit || !limit.is_finite() || (size > limit && !tangent_limit) {
             return None;
         }
         for i in 0..4 {
@@ -248,15 +253,22 @@ impl BevelSurfacePartBuilder {
             return None;
         }
         let prism = Prism::read(self, loops)?;
-        let (mut mesh, limit, at) =
-            if !self.round_profile && prism.picked.iter().flatten().filter(|&&v| v).count() == 12 {
-                (prism.chamfer(self.size)?, self.size, Vector3::ZERO)
-            } else {
-                prism.meeting_profiles(
-                    self.size,
-                    if self.round_profile { self.segments } else { 1 },
-                )?
-            };
+        let count = prism.picked.iter().flatten().filter(|&&v| v).count();
+        let (mut mesh, limit, at) = if !self.round_profile && count == 12 {
+            (prism.chamfer(self.size)?, self.size, Vector3::ZERO)
+        } else {
+            // Keep MatterCAD's two-edge crests, partial builds and
+            // budgeted size searches. Four full rounds meeting at
+            // exact tangency need no search and have no crest.
+            if !(self.tangent_limit || count == 4 && self.round_profile) {
+                return None;
+            }
+            prism.meeting_profiles(
+                self.size,
+                if self.round_profile { self.segments } else { 1 },
+                self.tangent_limit,
+            )?
+        };
         let mid = (prism.lo + prism.hi) * 0.5;
         if !mesh.is_2_manifold()
             || mesh.faces.iter().any(|f| {

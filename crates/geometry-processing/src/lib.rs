@@ -99,9 +99,9 @@ pub mod pick;
 pub mod topology;
 
 pub use bevel::part::{
-    bevel_part, the_shown_size, BevelBuildFailure, BevelBuildFailureKind, BevelPartError,
-    BevelPartOutcome, BevelPartRequest, BevelPickMemo, BevelProgress, BevelProgressPhase,
-    BevelProgressReport, BevelRouting, BevelSizeSearchRung,
+    bevel_part, bevel_part_with_tangent_limit, the_shown_size, BevelBuildFailure,
+    BevelBuildFailureKind, BevelPartError, BevelPartOutcome, BevelPartRequest, BevelPickMemo,
+    BevelProgress, BevelProgressPhase, BevelProgressReport, BevelRouting, BevelSizeSearchRung,
 };
 pub use bevel::{
     BevelAdvisory, BevelAdvisoryArg, BevelAdvisoryCode, BevelGroupResult, BevelPickData,

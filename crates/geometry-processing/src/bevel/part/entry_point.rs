@@ -1,4 +1,4 @@
-//! The one entry point for a whole part's fillet or chamfer: [`bevel_part`]. It routes a request
+//! The default entry point for a whole part's fillet or chamfer: [`bevel_part`]. It routes a request
 //! with any Point-mode group through the Point groups (`point_groups`, which hand the edge groups
 //! to the surface construction first) and any other straight to the prologue and the surface
 //! construction (`prologue::build_edges`).
@@ -25,13 +25,34 @@ pub fn bevel_part(
     cancel: &CancelToken,
     progress: Option<BevelProgressReport>,
 ) -> Result<BevelPartOutcome, BevelPartError> {
+    bevel_part_policy(request, cancel, progress, false)
+}
+
+/// Like [`bevel_part`], but parallel cuts across a full side of an
+/// axis-aligned rectangular prism stop at tangency. At half the width
+/// the cuts meet. Beyond it the pair is refused with the checked fit,
+/// even when a crest could be built. Other shapes use the normal routes.
+pub fn bevel_part_with_tangent_limit(
+    request: BevelPartRequest,
+    cancel: &CancelToken,
+    progress: Option<BevelProgressReport>,
+) -> Result<BevelPartOutcome, BevelPartError> {
+    bevel_part_policy(request, cancel, progress, true)
+}
+
+fn bevel_part_policy(
+    request: BevelPartRequest,
+    cancel: &CancelToken,
+    progress: Option<BevelProgressReport>,
+    tangent_limit: bool,
+) -> Result<BevelPartOutcome, BevelPartError> {
     if request
         .groups
         .iter()
         .any(|group| group.selection_kind == BevelSelectionKind::Point)
     {
-        point_groups::build_part(&request, cancel, progress)
+        point_groups::build_part_policy(&request, cancel, progress, tangent_limit)
     } else {
-        prologue::build_edges(&request, cancel, progress)
+        prologue::build_edges_policy(&request, cancel, progress, tangent_limit)
     }
 }
