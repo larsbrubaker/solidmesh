@@ -6,11 +6,11 @@ use crate::patch::*;
 use vstd::prelude::*;
 
 verus! {
-spec fn quad(a:i32,b:i32,c:i32,d:i32)->bool {
+pub(crate) open spec fn quad(a:i32,b:i32,c:i32,d:i32)->bool {
     a!=b && a!=c && a!=d && b!=c && b!=d && c!=d
 }
 
-spec fn pair(a:i32,b:i32,c:i32,d:i32)->Seq<Link> {
+pub(crate) open spec fn pair(a:i32,b:i32,c:i32,d:i32)->Seq<Link> {
     seq![(a,b,c),(b,c,a),(c,a,b),(b,a,d),(a,d,b),(d,b,a)]
 }
 
@@ -19,15 +19,15 @@ spec fn split(a:i32,b:i32,c:i32,d:i32,x:i32)->Seq<Link> {
          (x,b,c),(b,c,x),(c,x,b),(x,d,b),(d,b,x),(b,x,d)]
 }
 
-spec fn fresh(a:i32,b:i32,c:i32,d:i32,x:i32)->bool {
+pub(crate) open spec fn fresh(a:i32,b:i32,c:i32,d:i32,x:i32)->bool {
     x!=a && x!=b && x!=c && x!=d
 }
 
-spec fn sides(a:i32,b:i32,c:i32,d:i32,v:i32,w:i32)->bool {
+pub(crate) open spec fn sides(a:i32,b:i32,c:i32,d:i32,v:i32,w:i32)->bool {
     (v==a && w==d)||(v==d && w==b)||(v==b && w==c)||(v==c && w==a)
 }
 
-proof fn pair_shape(a:i32,b:i32,c:i32,d:i32,v:i32,w:i32)
+pub(crate) proof fn pair_shape(a:i32,b:i32,c:i32,d:i32,v:i32,w:i32)
     requires quad(a,b,c,d),
     ensures ({
         let t=pair(a,b,c,d);
@@ -147,19 +147,19 @@ verus! {
 // A live face array can store the edited faces in any order, and start
 // each triangle at any of its three corners. Multiplicity is enforced by
 // the length and the fact that a strict array has unique directed links.
-spec fn layout(f:Seq<Face>,s:Seq<Link>)->bool {
+pub(crate) open spec fn layout(f:Seq<Face>,s:Seq<Link>)->bool {
     links(f).len()==s.len() && forall|x:Link| #![trigger links(f).contains(x)] #![trigger s.contains(x)] links(f).contains(x)==s.contains(x)
 }
 
-spec fn sound(x:Link,n:int)->bool {
+pub(crate) open spec fn sound(x:Link,n:int)->bool {
     0<=x.0<n && 0<=x.1<n && 0<=x.2<n && x.0!=x.1 && x.1!=x.2 && x.2!=x.0
 }
 
-spec fn bounded(s:Seq<Link>,n:int)->bool {
+pub(crate) open spec fn bounded(s:Seq<Link>,n:int)->bool {
     forall|i:int|0<=i<s.len() ==> sound(#[trigger] s[i],n)
 }
 
-proof fn unpack(f:Seq<Face>,s:Seq<Link>,n:int)
+pub(crate) proof fn unpack(f:Seq<Face>,s:Seq<Link>,n:int)
     requires strict(f,n),layout(f,s),
     ensures fans(s),bounded(s,n),
 {
@@ -175,7 +175,7 @@ proof fn unpack(f:Seq<Face>,s:Seq<Link>,n:int)
     }
 }
 
-proof fn pack(f:Seq<Face>,s:Seq<Link>,n:int)
+pub(crate) proof fn pack(f:Seq<Face>,s:Seq<Link>,n:int)
     requires fans(s),bounded(s,n),layout(f,s),
     ensures strict(f,n),
 {

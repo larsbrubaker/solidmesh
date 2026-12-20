@@ -292,3 +292,51 @@ fn check_doubled(flip: bool) {
         assert_eq!((m.edges, m.triangles), (before.0, before.1));
     }
 }
+
+/// Two fans glued around an equator. At degree 17 both pole lists overflow.
+fn bipyramid(n: i32) -> DMesh3 {
+    let mut m = DMesh3::default();
+    m.append_vertex([0., 0., 1.]);
+    m.append_vertex([0., 0., -1.]);
+    for i in 0..n {
+        let theta = std::f64::consts::TAU * f64::from(i) / f64::from(n);
+        m.append_vertex([libm::cos(theta), libm::sin(theta), 0.]);
+    }
+    for i in 0..n {
+        let a = i + 2;
+        let b = 2 + (i + 1) % n;
+        assert!(m.append_triangle(0, a, b) >= 0);
+        assert!(m.append_triangle(1, b, a) >= 0);
+    }
+    m
+}
+
+fn check_strict(m: &DMesh3) {
+    check_valid(m);
+    assert!(m.is_closed());
+    assert!(m.to_mesh().is_2_manifold());
+}
+
+#[test]
+fn strict_fans_survive_interior_edits_and_id_reuse() {
+    for n in [4, 8, 9, 17] {
+        let mut m = bipyramid(n);
+        check_strict(&m);
+        let equator = m.find_edge(2, 3);
+        assert_eq!(m.flip_edge(equator).unwrap().0, MeshResult::Ok);
+        check_strict(&m);
+        assert_eq!(m.flip_edge(equator).unwrap().0, MeshResult::Ok);
+        check_strict(&m);
+        for (keep, remove) in [(0, 2), (2, 0)] {
+            let mut mesh = bipyramid(n);
+            assert_eq!(mesh.collapse_edge(keep, remove).0, MeshResult::Ok);
+            check_strict(&mesh);
+            let (result, info) = mesh.split_edge(mesh.find_edge(keep, 3), 0.5);
+            assert_eq!(result, MeshResult::Ok);
+            assert_eq!(info.v_new, remove);
+            check_strict(&mesh);
+            assert_eq!(mesh.collapse_edge(keep, info.v_new).0, MeshResult::Ok);
+            check_strict(&mesh);
+        }
+    }
+}

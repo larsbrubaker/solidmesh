@@ -28,6 +28,7 @@ mod coverage;
 mod fans;
 mod patch;
 mod interior;
+mod contraction;
 mod isomorphism;
 mod edits;
 mod incidence;

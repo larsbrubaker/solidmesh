@@ -260,9 +260,16 @@ slices. Given valid incidence lists, the scan rejects exactly the unexpected
 shared neighbors and returns the matching opposite edges on success. Local
 proofs cover the opposite-face test for tetrahedra, seam classification and
 refusal, first-slot replacement, sorted endpoints and promotion of the second
-face on deletion. They assume the caller supplies the correct live faces and
-edges. They do not establish global manifoldness after an edit, geometric
-error bounds or the accuracy of interpolated texture coordinates.
+face on deletion.
+
+The [contraction proof](verification/contraction.rs) covers the complete
+strict classification after an interior collapse of arbitrary degree.
+The two incident triangles must have distinct opposite vertices. With
+complete incident lists the production neighbor guard rules out duplicate
+links. The two old cycles join into one through their common neighbors.
+The theorem assumes the live face list removes precisely the incident
+pair and relabels the removed vertex on all surviving triangles. It leaves
+edge table maintenance, geometric error and texture interpolation unchecked.
 
 [Subdivision](crates/polygon-mesh/src/subdivision.rs) pairs each crossing
 vertex with its plane in forward or reverse traversal order. Adjacent fan

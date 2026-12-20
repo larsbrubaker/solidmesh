@@ -35,7 +35,7 @@ pub(crate) open spec fn fits(a:Seq<Link>,b:Seq<Link>,r:Seq<Link>)->bool {
     &&& forall|v:i32| #[trigger] connected(b,v)
 }
 
-proof fn join(a:Seq<Link>,r:Seq<Link>,v:i32,x:i32,out:bool)
+pub(crate) proof fn join(a:Seq<Link>,r:Seq<Link>,v:i32,x:i32,out:bool)
     ensures hit(a+r,v,x,out)==(hit(a,v,x,out)||hit(r,v,x,out)),
 {
     if hit(a+r,v,x,out) {
@@ -53,7 +53,7 @@ proof fn join(a:Seq<Link>,r:Seq<Link>,v:i32,x:i32,out:bool)
     }
 }
 
-proof fn separate(a:Seq<Link>,r:Seq<Link>,v:i32,x:i32,out:bool)
+pub(crate) proof fn separate(a:Seq<Link>,r:Seq<Link>,v:i32,x:i32,out:bool)
     requires fans(a+r),hit(r,v,x,out),
     ensures !hit(a,v,x,out),
 {
@@ -75,7 +75,7 @@ proof fn shared(a:Seq<Link>,b:Seq<Link>,r:Seq<Link>,v:i32,x:i32,out:bool)
     assert(touches(r,v,x));
 }
 
-proof fn balance(s:Seq<Link>,v:i32,x:i32,out:bool)
+pub(crate) proof fn balance(s:Seq<Link>,v:i32,x:i32,out:bool)
     requires fans(s),hit(s,v,x,out),
     ensures hit(s,v,x,!out),
 {
@@ -127,12 +127,12 @@ proof fn endpoints(a:Seq<Link>,b:Seq<Link>,r:Seq<Link>)
 verus! {
 type Color=spec_fn(i32)->bool;
 
-spec fn sample(s:Seq<Link>,v:i32,p:Color)->bool {
+pub(crate) open spec fn sample(s:Seq<Link>,v:i32,p:Color)->bool {
     let i=choose|i:int|0<=i<s.len() && (#[trigger] s[i]).0==v;
     p(s[i].1)
 }
 
-proof fn constant(s:Seq<Link>,v:i32,p:Color,x:i32)
+pub(crate) proof fn constant(s:Seq<Link>,v:i32,p:Color,x:i32)
     requires connected(s,v),uncut(s,v,p),touches(s,v,x),
     ensures p(x)==sample(s,v,p),center(s,v),
 {
