@@ -23,6 +23,8 @@ mod ring;
 #[path = "../crates/polygon-mesh/src/g3/collapse_topology.rs"]
 mod collapse_topology;
 mod coverage;
+mod fans;
+mod isomorphism;
 mod edits;
 mod incidence;
 mod graph_unique;

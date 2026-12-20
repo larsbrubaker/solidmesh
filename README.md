@@ -213,6 +213,14 @@ The [edit proofs](verification/edits.rs) check the production
   share an index, even when distinct vertices have identical positions.
 * Winding reversal reverses each directed neighbor link, preserves the
   undirected edges, and restores all indices when applied twice.
+* [Vertex fan connectivity](verification/fans.rs) is equivalent to the
+  strict classifier’s cycle condition for valid triangles with unique,
+  balanced links. Any two-coloring of neighbors that agrees along every
+  link must be constant around the vertex. A shorter cycle would separate
+  the visited neighbors from the rest. The [edit proof](verification/isomorphism.rs)
+  transfers this condition in both directions. Reversing all faces or
+  compacting in-range indices preserves the exact strict classification,
+  including rejection of pinched vertices.
 
 Selection uses signed 32-bit source IDs and compaction uses signed 32-bit
 vertex IDs. The wrappers reject counts above `i32::MAX` for those inputs.

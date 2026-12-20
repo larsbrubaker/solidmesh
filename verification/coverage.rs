@@ -13,7 +13,7 @@ proof fn advance_equal(s: Seq<Link>, a: int, b: int, i: nat, j: nat, steps: nat)
     }
 }
 
-proof fn in_range(s: Seq<Link>, a: int, b: int, k: nat)
+pub(crate) proof fn in_range(s: Seq<Link>, a: int, b: int, k: nat)
     requires group(s, a, b), cycle(s, a, b), k <= b - a,
     ensures a <= at(s, a, b, k) < b,
 {
@@ -40,7 +40,7 @@ proof fn different(s: Seq<Link>, a: int, b: int, i: nat, j: nat)
     }
 }
 
-proof fn covers_group(s: Seq<Link>, a: int, b: int)
+pub(crate) proof fn covers_group(s: Seq<Link>, a: int, b: int)
     requires group(s, a, b), cycle(s, a, b),
     ensures set_int_range(0, b - a).map(|i: int| at(s, a, b, i as nat)) == set_int_range(a, b),
 {
@@ -95,7 +95,7 @@ verus! {
 // Every destination in a link has exactly one predecessor. In (v, x, y),
 // x is the endpoint of v->x, and y is the origin of y->v. Thus the
 // reverse traversal of v->x exists once, even at high-valence vertices.
-proof fn successor(s: Seq<Link>, a: int, b: int, k: nat)
+pub(crate) proof fn successor(s: Seq<Link>, a: int, b: int, k: nat)
     requires group(s, a, b), unique(s, a, b), cycle(s, a, b), k < b - a,
     ensures s[at(s, a, b, k)].2 == s[at(s, a, b, k + 1)].1,
 {
@@ -106,7 +106,7 @@ proof fn successor(s: Seq<Link>, a: int, b: int, k: nat)
     assert(found(s, a, b, y, lookup(s, a, b, y)));
 }
 
-proof fn opposite(s: Seq<Link>, a: int, b: int, i: int)
+pub(crate) proof fn opposite(s: Seq<Link>, a: int, b: int, i: int)
     requires group(s, a, b), unique(s, a, b), cycle(s, a, b), a <= i < b,
     ensures exists|p: int| a <= p < b && (#[trigger] s[p]).2 == s[i].1 &&
         forall|q: int| a <= q < b && (#[trigger] s[q]).2 == s[i].1 ==> q == p,
