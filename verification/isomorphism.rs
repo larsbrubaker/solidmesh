@@ -165,3 +165,104 @@ fn compact_strict<T:Copy>(f:&[Face],v:&[T])->(r:(Vec<T>,Vec<Face>))
     (out,t)
 }
 }
+
+use crate::append::{append,joined,shifted};
+verus! {
+spec fn segment(s:Seq<Link>,t:Seq<Link>,k:int)->bool {
+    0<=k && k+s.len()<=t.len() &&
+        forall|i:int|0<=i<s.len() ==> t[k+i]==#[trigger] s[i]
+}
+
+proof fn lift_balance(s:Seq<Link>,t:Seq<Link>,k:int,i:int)
+    requires segment(s,t,k),fans(s),k<=i<k+s.len(),
+    ensures balanced(t,i),
+{
+    assert(balanced(s,i-k));
+    let j=choose|j:int|0<=j<s.len() && (#[trigger] s[j]).0==s[i-k].0 && s[j].1==s[i-k].2;
+    let l=choose|l:int|0<=l<s.len() && (#[trigger] s[l]).0==s[i-k].0 && s[l].2==s[i-k].1;
+    assert(t[k+j]==s[j] && t[k+l]==s[l]);
+}
+
+proof fn lift_fan(s:Seq<Link>,t:Seq<Link>,k:int,v:i32)
+    requires segment(s,t,k),fans(s),
+        forall|i:int|0<=i<t.len() && (#[trigger] t[i]).0==v ==> k<=i<k+s.len(),
+    ensures connected(t,v),
+{
+    assert(connected(s,v));
+    assert forall|p:spec_fn(i32)->bool| #[trigger] uncut(t,v,p) implies
+        forall|i:int,j:int| #![trigger t[i],t[j]] 0<=i<t.len() && 0<=j<t.len()
+        && t[i].0==v && t[j].0==v ==> p(t[i].1)==p(t[j].1) by {
+        assert(uncut(s,v,p));
+        assert forall|i:int,j:int| #![trigger t[i],t[j]] 0<=i<t.len() && 0<=j<t.len()
+            && t[i].0==v && t[j].0==v implies p(t[i].1)==p(t[j].1) by {
+            assert(t[i]==s[i-k] && t[j]==s[j-k]);
+        }
+    }
+}
+
+proof fn disjoint(s:Seq<Link>,u:Seq<Link>,t:Seq<Link>,base:int)
+    requires segment(s,t,0),segment(u,t,s.len() as int),s.len()+u.len()==t.len(),
+        fans(s),fans(u),forall|i:int|0<=i<t.len() ==> ((#[trigger] t[i]).0<base)==(i<s.len()),
+    ensures fans(t),
+{
+    let k=s.len() as int;
+    assert forall|i:int|0<=i<t.len() implies #[trigger] balanced(t,i) by {
+        if i<k {lift_balance(s,t,0,i);}else{lift_balance(u,t,k,i);}
+    }
+    assert forall|i:int,j:int| #![trigger t[i],t[j]] 0<=i<t.len() && 0<=j<t.len() &&
+        t[i].0==t[j].0 && (t[i].1==t[j].1 || t[i].2==t[j].2) implies i==j by {
+        if i<k {assert(s[i]==t[i] && s[j]==t[j]);}
+        else{assert(u[i-k]==t[i] && u[j-k]==t[j]);}
+    }
+    assert forall|v:i32| #[trigger] connected(t,v) by {
+        if v<base {lift_fan(s,t,0,v);}else{lift_fan(u,t,k,v);}
+    }
+}
+
+proof fn preserve_append(a:Seq<Face>,b:Seq<Face>,o:Seq<Face>,base:int,n:int)
+    requires 0<=base,0<=n,base+n<=i32::MAX,strict(a,base),strict(b,n),joined(a,b,o,base,n),
+    ensures strict(o,base+n),
+{
+    characterization(a,base);
+    characterization(b,n);
+    characterization(o,base+n);
+    let s=links(a);
+    let t=links(o);
+    let r=links(b);
+    let k=s.len() as int;
+    let u=t.skip(k);
+    let h=|x:i32|(base+x) as i32;
+    let g=|x:i32|(x-base) as i32;
+    assert forall|i:int|0<=i<o.len() implies valid(#[trigger] o[i],base+n) by {
+        if i<a.len(){assert(valid(a[i],base));}
+        else{assert(o[i]==o[a.len()+(i-a.len())]);assert(shifted(o[i],b[i-a.len()],base));assert(valid(b[i-a.len()],n));}
+    }
+    assert forall|i:int|0<=i<s.len() implies t[i]==#[trigger] s[i] && t[i].0<base by {
+        assert(o[i/3]==a[i/3]);
+    }
+    assert forall|i:int|0<=i<r.len() implies
+        u[i]==image(#[trigger] r[i],h,false) && r[i]==image(u[i],g,false) && base<=u[i].0 by {
+        assert((k+i)/3==a.len()+i/3 && (k+i)%3==i%3);
+        assert(shifted(o[a.len()+i/3],b[i/3],base));
+        assert(valid(b[i/3],n));
+        assert(t[k+i]==u[i]);
+    }
+    assert forall|i:int|0<=i<u.len() implies r[i]==image(#[trigger] u[i],g,false) by {
+        assert(u[i]==image(r[i],h,false));
+    }
+    transport(r,u,h,g,false);
+    assert forall|i:int|0<=i<t.len() implies ((#[trigger] t[i]).0<base)==(i<k) by {
+        if i<k {assert(s[i]==t[i]);}else{assert(u[i-k]==image(r[i-k],h,false));}
+    }
+    disjoint(s,u,t,base);
+}
+
+fn copy_strict<T:Copy>(vertices:&mut Vec<T>,faces:&mut Vec<Face>,v:&[T],src:&[Face])
+    requires strict(old(faces)@,old(vertices).len() as int),strict(src@,v.len() as int),
+    ensures strict(final(faces)@,final(vertices).len() as int),
+{
+    if append(vertices,faces,v,src) {
+        proof {preserve_append(old(faces)@,src@,faces@,old(vertices).len() as int,v.len() as int);}
+    }
+}
+}

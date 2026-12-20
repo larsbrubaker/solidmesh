@@ -234,7 +234,9 @@ unrepresentable combined counts are rejected before mutation. Invalid
 texture keys cannot overwrite earlier faces. For an in-range destination,
 [the closure proof](verification/append_closed.rs) shows that two closed
 inputs stay closed, even at coincident positions. Either input can also
-have no faces, with the result closed unless both are empty. The transformed
+have no faces, with the result closed unless both are empty. The
+[strict preservation proof](verification/isomorphism.rs) also shows that
+copying between strict meshes preserves one fan per used vertex. The transformed
 `copy_all_faces` path creates separate vertices per face and is outside
 this closure guarantee.
 
