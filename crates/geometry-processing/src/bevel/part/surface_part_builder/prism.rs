@@ -10,14 +10,14 @@ use solidmesh_math::{Vector3, Vector3Float};
 use solidmesh_mesh::Mesh;
 use std::rc::Rc;
 
-struct Prism {
-    lo: Vector3,
-    hi: Vector3,
+pub(super) struct Prism {
+    pub(super) lo: Vector3,
+    pub(super) hi: Vector3,
     // Index by the edge direction, then the low endpoint's corner bits.
-    picked: [[bool; 8]; 3],
+    pub(super) picked: [[bool; 8]; 3],
 }
 
-fn outward(mesh: &Mesh, mid: Vector3, [a, b, c]: [i32; 3]) -> f64 {
+pub(super) fn outward(mesh: &Mesh, mid: Vector3, [a, b, c]: [i32; 3]) -> f64 {
     let p = |i: i32| mesh.vertices[i as usize].as_vector3();
     (p(b) - p(a)).cross(p(c) - p(a)).dot(p(a) - mid)
 }
@@ -74,7 +74,7 @@ impl Prism {
         Some(Self { lo, hi, picked })
     }
 
-    fn corner(&self, id: usize, offset: Vector3) -> Vector3 {
+    pub(super) fn corner(&self, id: usize, offset: Vector3) -> Vector3 {
         let mut point = self.lo;
         for k in 0..3 {
             point[k] = if id & (1 << k) == 0 {
@@ -256,6 +256,8 @@ impl BevelSurfacePartBuilder {
         let count = prism.picked.iter().flatten().filter(|&&v| v).count();
         let (mut mesh, limit, at) = if !self.round_profile && count == 12 {
             (prism.chamfer(self.size)?, self.size, Vector3::ZERO)
+        } else if self.tangent_limit && count == 3 && self.round_profile {
+            prism.corner_round(self.size, self.segments)?
         } else {
             // Keep MatterCAD's two-edge crests, partial builds and
             // budgeted size searches. Four full rounds meeting at

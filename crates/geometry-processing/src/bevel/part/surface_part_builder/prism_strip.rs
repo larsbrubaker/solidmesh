@@ -80,3 +80,32 @@ fn common_corner(k:usize)
     assert(a[u as int]==0 && b[v as int]==0 && c[u as int]==1 && c[v as int]==1);
 }
 }
+
+// A triangular corner cell is one triangle on the outer row and
+// two elsewhere. Every corner indexes the same n+1 sine samples.
+#[cfg_attr(verus_keep_ghost,verus_spec(r =>
+    requires 0<=i,0<=j,i+j<n,
+    ensures
+        r.1.is_some()==(i+j+1<n),
+        forall|k:int|0<=k<3 ==> {
+            let p=#[trigger] r.0[k];
+            &&& 0<=p[0]<=n && 0<=p[1]<=n && 0<=p[2]<=n
+            &&& p[0]+p[1]+p[2]==n
+        },
+        r.0[0][0]==i && r.0[0][1]==j,
+        r.0[1][0]==i+1 && r.0[1][1]==j,
+        r.0[2][0]==i && r.0[2][1]==j+1,
+        r.1.is_some() ==> ({
+            let p=r.1.unwrap();
+            p[0]==i+1 && p[1]==j+1 && 0<=p[2]<=n && p[0]+p[1]+p[2]==n
+        }),
+))]
+pub(super) fn cell(n: i32, i: i32, j: i32) -> ([[i32; 3]; 3], Option<[i32; 3]>) {
+    let k = n - i - j;
+    let extra = if k >= 2 {
+        Some([i + 1, j + 1, k - 2])
+    } else {
+        None
+    };
+    ([[i, j, k], [i + 1, j, k - 1], [i, j + 1, k - 1]], extra)
+}

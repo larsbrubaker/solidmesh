@@ -22,6 +22,7 @@ pub mod no_group_without_a_row;
 pub(crate) mod pass_in_two;
 pub(crate) mod past_the_level_lines_room;
 mod prism;
+mod prism_corner;
 mod prism_strip;
 pub mod rim_after_its_partner;
 pub(crate) mod rim_loops;
