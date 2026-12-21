@@ -63,7 +63,40 @@ impl BevelSurfacePartBuilder {
         let top = edge.start[k] == profile.hi;
         let height = profile.hi - profile.lo;
         let pts = &profile.ring;
-        let (radius, centers) = profile.rounded_rectangle()?;
+        let Some((radius, centers)) = profile.rounded_rectangle() else {
+            if self.round_profile || self.size >= height {
+                return None;
+            }
+            // A varying-curvature rim carries a normal at each station.
+            // Only smooth turns with a forward, simple offset qualify.
+            let n = pts.len();
+            let mut inner = Vec::with_capacity(n);
+            for i in 0..n {
+                let a = V::normalized(pts[i] - pts[(i + n - 1) % n]);
+                let b = V::normalized(pts[(i + 1) % n] - pts[i]);
+                if a.dot(b) < 0.95 {
+                    return None;
+                }
+                inner.push(pts[i] + V::normalized(a + b).get_perpendicular_left() * self.size);
+            }
+            for i in 0..n {
+                let j = (i + 1) % n;
+                if (inner[j] - inner[i]).dot(pts[j] - pts[i]) <= 0. {
+                    return None;
+                }
+            }
+            let mut loft = Loft::new(k);
+            if top {
+                loft.ring(pts, profile.lo)?;
+                loft.ring(pts, profile.hi - self.size)?;
+                loft.ring(&inner, profile.hi)?;
+            } else {
+                loft.ring(&inner, profile.lo)?;
+                loft.ring(pts, profile.lo + self.size)?;
+                loft.ring(pts, profile.hi)?;
+            }
+            return Some((loft.finish()?, self.size, edge.start));
+        };
         let mut r = self.size;
         if self.round_profile && r >= radius || !self.round_profile && (r > radius || r > height) {
             return None;

@@ -45,7 +45,10 @@ impl Profile {
             let i = (0..3).find(|&i| z[i] == z[(i + 1) % 3])?;
             let [a, b, c] = [ids[i], ids[(i + 1) % 3], ids[(i + 2) % 3]];
             let q = project(pos(c), k);
-            if q != project(pos(a), k) && q != project(pos(b), k) {
+            // A Boolean can interpolate a nominally vertical seam twice,
+            // leaving roundoff near zero on one cap.
+            let tol = (hi - lo) * (64. * f64::EPSILON);
+            if q.distance(project(pos(a), k)) > tol && q.distance(project(pos(b), k)) > tol {
                 return None;
             }
             if z[i] == hi {

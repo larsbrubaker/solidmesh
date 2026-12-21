@@ -105,11 +105,11 @@ impl BevelSurfacePartBuilder {
             return None;
         }
         let edges: Vec<_> = loops.iter().flat_map(|l| &l.edges).collect();
-        if edges.len() != 1 {
+        if !(1..=2).contains(&edges.len()) {
             return None;
         }
         let e = edges[0];
-        if e.turn_angle_degrees < 150. {
+        if edges.len() == 1 && e.turn_angle_degrees < 150. {
             return None;
         }
         let axis = (0..3).find(|&i| e.direction[i].abs() == 1.)?;
@@ -119,22 +119,73 @@ impl BevelSurfacePartBuilder {
         pts.rotate_left(i);
         let r = self.size;
         let n = self.segments as usize;
-        let ring = knife(&pts, r, n).or_else(|| {
-            // Reflect and reverse so the circular wall precedes the tip.
-            pts[1..].reverse();
-            for p in &mut pts {
-                p.x = -p.x;
+        let ring = if edges.len() == 2 {
+            let other = edges[1];
+            if other.direction[axis].abs() != 1.
+                || e.turn_angle_degrees <= 0.
+                || other.turn_angle_degrees <= 0.
+            {
+                return None;
             }
-            let mut ring = knife(&pts, r, n)?;
-            ring.reverse();
-            for p in &mut ring {
-                p.x = -p.x;
+            let j = pts.iter().position(|p| *p == project(other.start, axis))?;
+            if j < 6 || j + 6 > pts.len() {
+                return None;
             }
-            Some(ring)
-        })?;
+            notch(&pts, j, r, n)?
+        } else {
+            knife(&pts, r, n).or_else(|| {
+                // Reflect and reverse so the circular wall precedes the tip.
+                pts[1..].reverse();
+                for p in &mut pts {
+                    p.x = -p.x;
+                }
+                let mut ring = knife(&pts, r, n)?;
+                ring.reverse();
+                for p in &mut ring {
+                    p.x = -p.x;
+                }
+                Some(ring)
+            })?
+        };
         let mut loft = Loft::new(axis);
         loft.ring(&ring, profile.lo)?;
         loft.ring(&ring, profile.hi)?;
         Some((loft.finish()?, r, e.start))
     }
+}
+
+// The centres of the two fillets are the intersections of the outer
+// circle inset by r and the cutting circle expanded by r. Exclude the
+// boolean intersection vertices from the fit: they lie on chords.
+fn notch(pts: &[V], split: usize, r: f64, n: usize) -> Option<Vec<V>> {
+    let a = &pts[1..split];
+    let b = &pts[split + 1..];
+    let orientation = |p: &[V]| (p[1] - p[0]).cross(p[2] - p[1]);
+    let (outer, hole) = if orientation(a) > 0. { (a, b) } else { (b, a) };
+    if orientation(outer) <= 0. || orientation(hole) >= 0. {
+        return None;
+    }
+    let main = Circle::fit(outer)?;
+    let tool = Circle::fit(hole)?;
+    let delta = tool.center - main.center;
+    let d = delta.length();
+    let u = main.radius - r;
+    let v = tool.radius + r;
+    if u <= 0. || d >= u + v || d <= (u - v).abs() {
+        return None;
+    }
+    let dir = delta / d;
+    let x = (u * u - v * v + d * d) / (2. * d);
+    let y = (u * u - x * x).sqrt();
+    let p = main.center + dir * x;
+    let q = dir.get_perpendicular_left() * y;
+    let centers = [p + q, p - q];
+    let [a, b] = centers.map(|c| main.center + (c - main.center) * (main.radius / u));
+    let [e, f] = centers.map(|c| tool.center + (c - tool.center) * (tool.radius / v));
+    let mut ring = Vec::new();
+    arc(&mut ring, main.center, a, b, true, 8 * n);
+    arc(&mut ring, centers[1], b, f, true, 2 * n);
+    arc(&mut ring, tool.center, f, e, false, 4 * n);
+    arc(&mut ring, centers[0], e, a, true, 2 * n);
+    Some(ring)
 }
