@@ -334,6 +334,14 @@ Other shapes and selections continue through the general construction.
 Verus checks the corner grid and the indices joining adjacent rings.
 Floating-point fit and tangency are tested numerically.
 
+Use `bevel_part_with_options` to select the geometry and intersection
+policy independently. `BevelGeometry::Fitted` enables the fitted profiles
+and corner patches, with a straight sweep after a refusal. `SweepFirst`
+tries the sweep first. `BevelIntersection::AllowCrest` retains the crest and
+size search on opposing cuts. `StopAtTangency` enforces the half-span
+limit even with `BevelGeometry::Legacy`. The two existing entry points
+keep their original pairings.
+
 Use `bevel_part` when regenerating saved MatterCAD operations. Switching
 an existing operation to the tangent-limit entry point can change the
 surface, the reported fit and the progress sequence. For example, two

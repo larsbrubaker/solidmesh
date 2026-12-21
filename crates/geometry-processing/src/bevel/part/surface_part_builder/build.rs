@@ -201,16 +201,21 @@ impl BevelSurfacePartBuilder {
             check(cancellation_token)?;
             return Ok(answer);
         }
-        if self.tangent_limit
+        let profiles = self.options.enhanced()
             && self.routing == super::BevelRouting::MATTERCAD
             && self.size.is_finite()
-            && self.size > 0.
-        {
+            && self.size > 0.;
+        if profiles {
             if let Some((mesh, limit, at)) = self
                 .rim_profile(&contributing)
                 .or_else(|| self.arc_contact(&contributing))
                 .or_else(|| self.boss_round(&contributing))
-                .or_else(|| self.swept_cut(&contributing, cancellation_token))
+                .or_else(|| match self.options.geometry {
+                    super::super::BevelGeometry::SweepFirst => {
+                        self.swept_cut(&contributing, cancellation_token)
+                    }
+                    _ => None,
+                })
             {
                 check(cancellation_token)?;
                 if let Some(answer) = self.finish_profile(mesh, limit, at, &contributing, results) {
@@ -248,6 +253,30 @@ impl BevelSurfacePartBuilder {
             cancellation_token,
             Self::PASSES_END_ON_THE_BAR,
         )?;
+        // A straight sweep can run past the end of a face, which changes
+        // successful blends. Only replace a complete refusal with a
+        // checked build at the requested size. Keep the original refusal
+        // and its size advice when the sweep also fails.
+        if profiles
+            && self.options.geometry == super::super::BevelGeometry::Fitted
+            && built.is_none()
+            && picked.len() == 1
+            && building.len() == 1
+        {
+            check(cancellation_token)?;
+            if let Some((mesh, limit, at)) = self.swept_cut(&picked, cancellation_token) {
+                check(cancellation_token)?;
+                if limit >= self.size {
+                    let mut recovered = rows_before.clone();
+                    if let Some(Some(mesh)) =
+                        self.finish_profile(mesh, limit, at, &picked, &mut recovered)
+                    {
+                        results.clone_from_slice(&recovered);
+                        return Ok(Some(mesh));
+                    }
+                }
+            }
+        }
         // A group that was building and has no row has nothing to show for it: it counts as
         // refused, so an answer that drops a row never wins on the count.
         let refused = |rows: &[Option<BevelGroupResult>]| {

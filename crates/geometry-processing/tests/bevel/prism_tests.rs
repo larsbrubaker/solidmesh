@@ -119,3 +119,103 @@ fn oversized_rib_cuts_offer_an_exact_buildable_fit_on_each_axis() {
         }
     }
 }
+
+#[test]
+fn intersection_policy_is_independent_of_geometry() {
+    use solidmesh::{bevel_part_with_options, BevelGeometry, BevelIntersection, BevelOptions};
+    let mesh = Arc::new(create_cube(40., 4., 20.));
+    let features = FeatureEdgeSet::create_with_angle(&mesh, 20.);
+    let groups = features
+        .edges()
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.start.x != e.end.x && e.start.z > 0.)
+        .map(|(i, _)| {
+            pick::group_from_edge(
+                &features,
+                i as i32,
+                BevelSelectionKind::Edge,
+                FaceGroup::DEFAULT_CURVE_TOLERANCE_DEGREES,
+            )
+            .unwrap()
+        })
+        .collect();
+    let req = BevelPartRequest::new(Some(mesh), groups, 3., 16, true, 20.);
+    for geometry in [
+        BevelGeometry::Legacy,
+        BevelGeometry::Fitted,
+        BevelGeometry::SweepFirst,
+    ] {
+        let build = |intersection| {
+            bevel_part_with_options(
+                req.clone(),
+                BevelOptions {
+                    geometry,
+                    intersection,
+                },
+                &CancelToken::new(),
+                None,
+            )
+            .unwrap()
+        };
+        let crest = build(BevelIntersection::AllowCrest).mesh.unwrap();
+        assert!(crest.is_2_manifold());
+        let stop = build(BevelIntersection::StopAtTangency);
+        assert!(stop.mesh.is_none());
+        assert_eq!(stop.group_results.len(), 2);
+        for row in stop.group_results {
+            assert_eq!(row.unwrap().largest_size_that_fits, Some(2.));
+        }
+    }
+}
+
+#[test]
+fn fitted_geometry_keeps_a_straight_blend_and_recovers_a_pocket_runout() {
+    use solidmesh::{bevel_part_with_options, BevelGeometry, BevelIntersection, BevelOptions};
+    use solidmesh_math::Vector3;
+    let cancel = CancelToken::new();
+    let block = create_cube(40., 20., 20.);
+    let mut tool = create_cube(10., 10., 10.);
+    tool.translate(Vector3::new(11., 0., 5.));
+    let mesh =
+        Arc::new(solidmesh_mesh::csg::csg_operations::subtract(&block, &tool, &cancel).unwrap());
+    let features = FeatureEdgeSet::create_with_angle(&mesh, 20.);
+    let i = features
+        .edges()
+        .iter()
+        .position(|e| [e.start, e.end].iter().all(|p| p.x == 20. && p.z == 10.))
+        .unwrap();
+    let group = pick::group_from_edge(
+        &features,
+        i as i32,
+        BevelSelectionKind::Edge,
+        FaceGroup::DEFAULT_CURVE_TOLERANCE_DEGREES,
+    )
+    .unwrap();
+    let build = |size, geometry| {
+        let request =
+            BevelPartRequest::new(Some(mesh.clone()), vec![group.clone()], size, 24, true, 20.);
+        bevel_part_with_options(
+            request,
+            BevelOptions {
+                geometry,
+                intersection: BevelIntersection::AllowCrest,
+            },
+            &cancel,
+            None,
+        )
+        .unwrap()
+    };
+    let first = build(1., BevelGeometry::Legacy).mesh.unwrap();
+    let kept = build(1., BevelGeometry::Fitted).mesh.unwrap();
+    assert_eq!(first.vertices, kept.vertices);
+    assert!(build(5., BevelGeometry::Legacy).mesh.is_none());
+    let recovered = build(5., BevelGeometry::Fitted);
+    assert!(recovered.group_results[0]
+        .as_ref()
+        .is_some_and(|row| !row.failed()));
+    let result = recovered.mesh.unwrap();
+    assert!(result.is_2_manifold());
+    let swept = build(5., BevelGeometry::SweepFirst).mesh.unwrap();
+    assert_eq!(result.vertices, swept.vertices);
+}

@@ -118,7 +118,7 @@ pub struct BevelSurfacePartBuilder {
     /// Which constructions this builder may take: the request's own ([`Self::set_routing`]),
     /// MatterCAD's routes unless it says otherwise.
     routing: BevelRouting,
-    pub(super) tangent_limit: bool,
+    pub(super) options: super::BevelOptions,
 
     /// The faces of `working_mesh` no region flood may enter, or `None` where there are none: the
     /// blend an EARLIER pass laid on this same mesh (`pass_in_two`).
@@ -264,7 +264,7 @@ impl BevelSurfacePartBuilder {
             size_search_ms_spent: 0,
             size_search_budget_ms: Self::DEFAULT_SIZE_SEARCH_BUDGET_MS,
             routing: BevelRouting::default(),
-            tangent_limit: false,
+            options: super::BevelOptions::default(),
             blend_faces_of_the_last_build: Vec::new(),
             the_settling_is_off: false,
             rungs_tried: 0,

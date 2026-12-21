@@ -263,6 +263,7 @@ impl BevelSurfacePartBuilder {
         second.size_search_budget_ms = self.size_search_budget_ms;
         // The same routes, without the sections: these are the plans the router already declined
         // on the source mesh, and asking it again would route them back here anyway.
+        second.options = self.options;
         second.routing = BevelRouting {
             sections: false,
             ..self.routing

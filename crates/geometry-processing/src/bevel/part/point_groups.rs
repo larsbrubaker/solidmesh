@@ -87,14 +87,19 @@ pub fn build_part(
     cancellation_token: &CancelToken,
     progress: Option<BevelProgressReport>,
 ) -> Result<BevelPartOutcome, BevelPartError> {
-    build_part_policy(request, cancellation_token, progress, false)
+    build_part_policy(
+        request,
+        cancellation_token,
+        progress,
+        super::BevelOptions::default(),
+    )
 }
 
 pub(super) fn build_part_policy(
     request: &BevelPartRequest,
     cancellation_token: &CancelToken,
     progress: Option<BevelProgressReport>,
-    tangent_limit: bool,
+    options: super::BevelOptions,
 ) -> Result<BevelPartOutcome, BevelPartError> {
     let groups = request.groups.as_slice();
     let point_indices: Vec<usize> = (0..groups.len())
@@ -110,7 +115,7 @@ pub(super) fn build_part_policy(
             groups: edge_indices.iter().map(|&i| groups[i].clone()).collect(),
             ..request.clone()
         };
-        let built = build_edges_policy(&edge_request, cancellation_token, progress, tangent_limit)?;
+        let built = build_edges_policy(&edge_request, cancellation_token, progress, options)?;
         for row in built.group_results.iter().flatten() {
             let index = edge_indices[row.group_index as usize];
             let mut row = row.clone();
