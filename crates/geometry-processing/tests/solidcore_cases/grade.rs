@@ -13,6 +13,7 @@
 //!   body's vertices in f32 can move its volume by, three standard deviations of the
 //!   independent roundings' sum. It is derived from the body, not tuned: the same floor holds
 //!   every flat and faceted case.
+//!   For faceted blends the effective tolerance is capped at 1% of the measured blend change.
 //! - **A faceted case** converges at second order: an inscribed chord of angle `h` misses its arc
 //!   by an area that goes as `h^2`, for the input curves and the bevel's arcs alike, and both
 //!   halve together here. So, with `V0, V1, V2` the three volumes and `d1 = V1 - V0`,
@@ -227,6 +228,13 @@ fn grade_volume(
             tol + floor
         );
     }
+    // A whole-body tolerance can exceed the signal of a small round.
+    // Tighten it to at most 1% of the measured blend, leaving the
+    // independent 10% guard on tolerance plus residual in force.
+    let tol = match reading.blend_change {
+        Some(change) if change.is_finite() && change > 0. => tol.min(change * 0.01),
+        _ => tol,
+    };
     let (d1, d2) = (v1 - v0, v2 - v1);
     let (limit, residual, order) = if d2.abs() <= tol {
         (v2, d2.abs(), f64::NAN)
