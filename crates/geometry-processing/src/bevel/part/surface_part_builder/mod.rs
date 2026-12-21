@@ -10,6 +10,7 @@
 // `try_together` (one attempt).
 
 mod arc_contact;
+mod boss;
 pub mod build;
 pub mod cove_round_retry;
 pub mod level_line;

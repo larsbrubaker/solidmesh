@@ -209,6 +209,7 @@ impl BevelSurfacePartBuilder {
             if let Some((mesh, limit, at)) = self
                 .rim_profile(&contributing)
                 .or_else(|| self.arc_contact(&contributing))
+                .or_else(|| self.boss_round(&contributing))
                 .or_else(|| self.swept_cut(&contributing, cancellation_token))
             {
                 check(cancellation_token)?;

@@ -128,3 +128,22 @@ pub(super) fn cutter_wall(n: i32, i: i32) -> (i32, i32, bool) {
     let b = if i + 1 == n { 0 } else { a + 2 };
     (a, b, a != 0 && b != 0)
 }
+
+// Adjacent CCW rings share the diagonal in reverse order. The last
+// pair wraps to the first station without crossing into another ring.
+#[cfg_attr(verus_keep_ghost,verus_spec(r=>
+    requires 3<=n,0<=base,base+2*n<=i32::MAX,0<=i<n,
+    ensures ({
+        let j=if i+1==n {0int}else{i+1};
+        &&& r[0][0]==base+i && r[0][1]==base+j && r[0][2]==base+n+j
+        &&& r[1][0]==r[0][0] && r[1][1]==r[0][2] && r[1][2]==base+n+i
+        &&& base<=r[0][0]<base+n && base<=r[0][1]<base+n
+        &&& base+n<=r[0][2]<base+2*n && base+n<=r[1][2]<base+2*n
+        &&& r[0][0]!=r[0][1] && r[1][1]!=r[1][2]
+    }),
+))]
+pub(super) fn band(base: i32, n: i32, i: i32) -> [[i32; 3]; 2] {
+    let a = base + i;
+    let b = if i + 1 == n { base } else { a + 1 };
+    [[a, b, b + n], [a, b + n, a + n]]
+}

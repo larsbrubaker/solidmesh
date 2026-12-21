@@ -165,6 +165,9 @@ impl Loft {
         }
         Some(())
     }
+    pub fn open_top(self) -> (Mesh, Vec<i32>) {
+        (self.mesh, self.prev)
+    }
     pub fn finish(mut self) -> Option<Mesh> {
         self.cap(true)?;
         Some(self.mesh)
