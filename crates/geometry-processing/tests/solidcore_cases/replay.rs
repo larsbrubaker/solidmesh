@@ -305,7 +305,7 @@ fn input_facets(step: &Built, known: &HashMap<String, Facets>) -> Facets {
         ..Facets::default()
     };
     match step {
-        Built::Box { .. } | Built::Revolve { .. } => Facets::default(),
+        Built::Loft { .. } | Built::Box { .. } | Built::Revolve { .. } => Facets::default(),
         Built::Cylinder { radius, .. } => curve(*radius),
         Built::Extrude { profile, .. } => curve(profile.iter().fold(0.0, |r, seg| match seg {
             crate::case_file::Seg::Arc { radius, .. }
@@ -315,7 +315,8 @@ fn input_facets(step: &Built, known: &HashMap<String, Facets>) -> Facets {
         Built::Union { a, b, .. }
         | Built::Intersection { a, b, .. }
         | Built::Difference { a, b, .. } => of(a).join(of(b)),
-        Built::Rotate { body, .. }
+        Built::SweepFace { body, .. }
+        | Built::Rotate { body, .. }
         | Built::Mirror { body, .. }
         | Built::Fillet { body, .. }
         | Built::Chamfer { body, .. } => of(body),
@@ -345,6 +346,37 @@ pub fn replay(
         let mut facets = input_facets(step, &replay.facets);
         let skipped = skip_last_blend && Some(index) == last_blend;
         let (id, mesh) = match step {
+            Built::Loft { id, sections } => {
+                let mut rings = Vec::new();
+                for sec in sections {
+                    let contours = flatten_profile(&sec.profile, sides, base)?;
+                    let [ring] = contours.as_slice() else {
+                        return Err("expected one loft contour".into());
+                    };
+                    let [x, y, z] = sec.origin;
+                    rings.push((z, ring.iter().map(|p| *p + Vector2::new(x, y)).collect()));
+                }
+                (
+                    id,
+                    solidmesh::direct_edit::loft_sections(&rings).ok_or("invalid loft")?,
+                )
+            }
+            Built::SweepFace {
+                id,
+                body: from,
+                face,
+                direction,
+                distance,
+            } => (
+                id,
+                solidmesh::direct_edit::sweep_face(
+                    body(&replay.bodies, from)?,
+                    v3(*face),
+                    Vector3::normalized(v3(*direction)) * *distance,
+                    &CancelToken::new(),
+                )
+                .ok_or("invalid face sweep")?,
+            ),
             Built::Box { id, origin, size } => {
                 let mut cube = create_cube(size[0], size[1], size[2]);
                 cube.translate(v3(*origin) + v3(*size) * 0.5);

@@ -77,7 +77,7 @@ impl Profile {
 
 // A final inset can shrink a circular sector to one point. Share that
 // index across its whole run and emit one triangle per surviving side.
-pub(super) struct Loft {
+pub(crate) struct Loft {
     mesh: Mesh,
     axis: usize,
     prev: Vec<i32>,

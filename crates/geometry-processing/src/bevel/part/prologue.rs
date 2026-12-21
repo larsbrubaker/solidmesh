@@ -64,6 +64,10 @@ pub enum PreparedPart {
 /// The build up to the hand-over to the surface construction: the part refused for having no
 /// mesh, or the welded working copy in the build's space with the request's groups resolved on it.
 pub fn prepare(request: &BevelPartRequest) -> PreparedPart {
+    prepare_with_detail(request, false)
+}
+
+fn prepare_with_detail(request: &BevelPartRequest, preserve_detail: bool) -> PreparedPart {
     let original_mesh = request
         .mesh
         .as_ref()
@@ -106,9 +110,10 @@ pub fn prepare(request: &BevelPartRequest) -> PreparedPart {
     // The whole stage measures about 0.5 ms on a 960 face part against a 330 ms rebuild. Anything
     // the repair had to do travels with the results: the repair is made on this copy and never on
     // the caller's mesh, so what is said here is the user's only trace of it.
-    let (mut working_mesh, source_advisories) = bevel_working_mesh::create_from_with_advisories(
+    let (mut working_mesh, source_advisories) = bevel_working_mesh::prepare_source(
         original_mesh,
         &mut StampedVerdict::default(),
+        preserve_detail,
     );
 
     // AND CARRIED INTO THE SPACE THE SIZE IS QUOTED IN, before anything reads it: the matrix from
@@ -194,7 +199,7 @@ pub(super) fn build_edges_policy(
     progress: Option<BevelProgressReport>,
     tangent_limit: bool,
 ) -> Result<BevelPartOutcome, BevelPartError> {
-    let shared = match prepare(request) {
+    let shared = match prepare_with_detail(request, tangent_limit) {
         PreparedPart::Refused(outcome) => return Ok(*outcome),
         PreparedPart::Ready(shared) => *shared,
     };

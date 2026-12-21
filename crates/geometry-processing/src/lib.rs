@@ -93,6 +93,7 @@ pub use solidmesh_mesh as mesh;
 
 #[doc(hidden)]
 pub mod bevel;
+pub mod direct_edit;
 pub mod path;
 pub mod pick;
 #[doc(hidden)]

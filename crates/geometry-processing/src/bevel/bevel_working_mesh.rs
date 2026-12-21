@@ -405,6 +405,14 @@ pub fn create_from_with_advisories(
     source_mesh: &Mesh,
     remembered: &mut StampedVerdict,
 ) -> (Mesh, Vec<BevelAdvisory>) {
+    prepare_source(source_mesh, remembered, false)
+}
+
+pub(super) fn prepare_source(
+    source_mesh: &Mesh,
+    remembered: &mut StampedVerdict,
+    preserve_detail: bool,
+) -> (Mesh, Vec<BevelAdvisory>) {
     let mut working_mesh = source_mesh.copy();
 
     if FeatureEdgeSet::create(&working_mesh).count() == 0 {
@@ -424,6 +432,15 @@ pub fn create_from_with_advisories(
         ));
     }
 
+    // A short edge on a usable closed mesh can carry real curvature.
+    // Collapsing it before a remote cut changes unrelated geometry.
+    if preserve_detail
+        && can_be_used_as_modelled(Some(source_mesh), remembered, &working_mesh)
+        && working_mesh.is_2_manifold()
+        && working_mesh.is_closed_consistently_wound()
+    {
+        return (working_mesh, advisories);
+    }
     let mut repaired =
         welded_if_the_kernel_would_refuse_it(Some(source_mesh), remembered, working_mesh);
 

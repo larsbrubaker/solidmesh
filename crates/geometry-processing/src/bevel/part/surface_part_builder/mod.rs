@@ -26,7 +26,7 @@ pub(crate) mod past_the_level_lines_room;
 mod prism;
 mod prism_corner;
 mod prism_strip;
-mod rail_profile;
+pub(crate) mod rail_profile;
 pub mod rim_after_its_partner;
 pub(crate) mod rim_loops;
 mod rim_profile;

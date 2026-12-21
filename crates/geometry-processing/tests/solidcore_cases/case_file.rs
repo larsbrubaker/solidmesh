@@ -3,7 +3,7 @@
 //! read as LF).
 //!
 //! A step is read in two passes: its `op` first, then, for an op this runner builds, the typed
-//! fields. An op solidmesh has no counterpart for (`loft`, `sweep`, `pipe`, `sweep_face`,
+//! fields. An op solidmesh has no counterpart for (`sweep`, `pipe`,
 //! `offset_faces`, `sheet_corner`, or anything new) is kept by name as [`Step::Unported`], so the
 //! runner can say which op stops a case instead of refusing the file.
 //!
@@ -88,11 +88,30 @@ fn z_axis() -> P3 {
     [0.0, 0.0, 1.0]
 }
 
+/// A horizontal loft station with explicit polygon correspondence.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Section {
+    pub origin: P3,
+    pub profile: Vec<Seg>,
+}
+
 /// The ops this runner builds with solidmesh's own code. `id` names the body a step writes;
 /// `a`, `b` and `body` name bodies earlier steps wrote.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Built {
+    Loft {
+        id: String,
+        sections: Vec<Section>,
+    },
+    SweepFace {
+        id: String,
+        body: String,
+        face: P3,
+        direction: P3,
+        distance: f64,
+    },
     Box {
         id: String,
         origin: P3,
@@ -289,10 +308,12 @@ fn read_step(value: &Value) -> Result<Step, String> {
         .and_then(Value::as_str)
         .ok_or_else(|| format!("a step with no op: {value}"))?;
     match op {
-        "box" | "cylinder" | "extrude" | "revolve" | "union" | "difference" | "intersection"
-        | "rotate" | "mirror" | "fillet" | "chamfer" => serde_json::from_value(value.clone())
-            .map(Step::Built)
-            .map_err(|error| format!("op {op}: {error}")),
+        "loft" | "sweep_face" | "box" | "cylinder" | "extrude" | "revolve" | "union"
+        | "difference" | "intersection" | "rotate" | "mirror" | "fillet" | "chamfer" => {
+            serde_json::from_value(value.clone())
+                .map(Step::Built)
+                .map_err(|error| format!("op {op}: {error}"))
+        }
         other => Ok(Step::Unported(other.to_string())),
     }
 }
