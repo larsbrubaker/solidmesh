@@ -4,7 +4,7 @@
 //!
 //! A step is read in two passes: its `op` first, then, for an op this runner builds, the typed
 //! fields. An op solidmesh has no counterpart for (`sweep`, `pipe`,
-//! `offset_faces`, `sheet_corner`, or anything new) is kept by name as [`Step::Unported`], so the
+//! `sheet_corner`, or anything new) is kept by name as [`Step::Unported`], so the
 //! runner can say which op stops a case instead of refusing the file.
 //!
 //! A step that does not read, or a key in a case or its file outside `CASE_KEYS` and
@@ -101,6 +101,12 @@ pub struct Section {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Built {
+    OffsetFaces {
+        id: String,
+        body: String,
+        faces: Vec<P3>,
+        distance: f64,
+    },
     Loft {
         id: String,
         sections: Vec<Section>,
@@ -308,8 +314,8 @@ fn read_step(value: &Value) -> Result<Step, String> {
         .and_then(Value::as_str)
         .ok_or_else(|| format!("a step with no op: {value}"))?;
     match op {
-        "loft" | "sweep_face" | "box" | "cylinder" | "extrude" | "revolve" | "union"
-        | "difference" | "intersection" | "rotate" | "mirror" | "fillet" | "chamfer" => {
+        "offset_faces" | "loft" | "sweep_face" | "box" | "cylinder" | "extrude" | "revolve"
+        | "union" | "difference" | "intersection" | "rotate" | "mirror" | "fillet" | "chamfer" => {
             serde_json::from_value(value.clone())
                 .map(Step::Built)
                 .map_err(|error| format!("op {op}: {error}"))

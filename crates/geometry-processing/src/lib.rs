@@ -96,6 +96,7 @@ pub mod bevel;
 pub mod direct_edit;
 pub mod path;
 pub mod pick;
+mod sweep_indices;
 #[doc(hidden)]
 pub mod topology;
 

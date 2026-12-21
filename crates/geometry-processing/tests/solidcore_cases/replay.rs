@@ -315,7 +315,8 @@ fn input_facets(step: &Built, known: &HashMap<String, Facets>) -> Facets {
         Built::Union { a, b, .. }
         | Built::Intersection { a, b, .. }
         | Built::Difference { a, b, .. } => of(a).join(of(b)),
-        Built::SweepFace { body, .. }
+        Built::OffsetFaces { body, .. }
+        | Built::SweepFace { body, .. }
         | Built::Rotate { body, .. }
         | Built::Mirror { body, .. }
         | Built::Fillet { body, .. }
@@ -377,6 +378,26 @@ pub fn replay(
                 )
                 .ok_or("invalid face sweep")?,
             ),
+            Built::OffsetFaces {
+                id,
+                body: from,
+                faces,
+                distance,
+            } => {
+                let [face] = faces.as_slice() else {
+                    return Err("expected a single offset face".into());
+                };
+                (
+                    id,
+                    solidmesh::direct_edit::offset_face(
+                        body(&replay.bodies, from)?,
+                        v3(*face),
+                        *distance,
+                        &CancelToken::new(),
+                    )
+                    .ok_or("invalid offset")?,
+                )
+            }
             Built::Box { id, origin, size } => {
                 let mut cube = create_cube(size[0], size[1], size[2]);
                 cube.translate(v3(*origin) + v3(*size) * 0.5);
