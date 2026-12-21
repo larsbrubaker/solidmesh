@@ -20,6 +20,8 @@ use solidmesh_clipper::{int_point, ClipperError, JoinType, DEFAULT_SCALING};
 use solidmesh_math::{Matrix4X4, Vector2, Vector3};
 
 mod extrude;
+mod precise;
+pub use precise::extrude_sampled_contours;
 mod revolve;
 
 pub use extrude::{extrude, extrude_bevelled};

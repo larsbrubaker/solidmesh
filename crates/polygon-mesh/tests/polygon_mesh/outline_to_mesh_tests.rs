@@ -69,3 +69,26 @@ fn a_square_with_a_hole_fills_its_area() {
     assert!((area - 84.0).abs() < 1e-4, "area {area}");
     assert!(mesh.vertices.iter().all(|v| v.z == 2.0));
 }
+
+#[test]
+fn a_sampled_circle_keeps_its_vertices_below_a_micron() {
+    let r = 6.12345;
+    let ring: Vec<_> = (0..96)
+        .map(|i| {
+            let a = i as f64 * TAU / 96.;
+            Vector2::new(r * libm::cos(a), r * libm::sin(a))
+        })
+        .collect();
+    let mesh = solidmesh_mesh::processors::outline_to_mesh::extrude_sampled_contours(
+        std::slice::from_ref(&ring),
+        2.,
+    )
+    .unwrap();
+    assert!(mesh.is_2_manifold());
+    for p in &ring {
+        assert!(mesh
+            .vertices
+            .iter()
+            .any(|v| v.x == p.x as f32 && v.y == p.y as f32));
+    }
+}
