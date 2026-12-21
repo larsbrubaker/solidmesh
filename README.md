@@ -334,6 +334,23 @@ Other shapes and selections continue through the general construction.
 Verus checks the corner grid and the indices joining adjacent rings.
 Floating-point fit and tangency are tested numerically.
 
+Use `bevel_part` when regenerating saved MatterCAD operations. Switching
+an existing operation to the tangent-limit entry point can change the
+surface, the reported fit and the progress sequence. For example, two
+3 mm rounds on opposite edges of a 4 mm rib can form a crest in
+MatterCAD. The tangent-limit entry point refuses that pair and offers
+2 mm. It also keeps short edges on clean, consistently wound solids
+so a distant bevel preserves detail on a lofted wall.
+
+The [direct edits](crates/geometry-processing/src/direct_edit.rs) include
+lofting corresponding XY polygons, sweeping a connected planar region
+with its holes and offsetting a single planar face or circular boss
+with a tangent round. Loft sections need corresponding vertices and
+clearance between side strips. Face offsets require clearance from
+other features. These operations do not perform a general collision
+search. [Verus](crates/geometry-processing/src/sweep_indices.rs)
+checks paired cap indices and the winding of the sweep wall triangles.
+
 For sampled curves, `extrude_sampled_contours` preserves the supplied
 stations when the triangulation permits it. The SolidCraft runner uses
 this entry point and checks volume convergence across three resolutions.
