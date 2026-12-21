@@ -324,7 +324,22 @@ after constructing and checking that fit. The [index proofs](crates/geometry-pro
 check the ideal half-setback coordinates, bounds, distinct corners and
 opposing wall and cap seams. The production path checks the rounded
 coordinates for outward faces and the output for strict manifoldness.
+The tangent-limit path also handles three equal rounds at a box corner,
+straight cuts across changing wall depths, circular cuts at knife edges,
+rounded notches, smooth extrusion rims and circular bosses on rectangular
+slabs. For an inclined boss, the rolling ball’s center follows the
+intersection of the offset plane and offset cylinder. The builder checks
+the slab, cap, wall facets and selected seams before replacing the surface.
 Other shapes and selections continue through the general construction.
+Verus checks the corner grid and the indices joining adjacent rings.
+Floating-point fit and tangency are tested numerically.
+
+For sampled curves, `extrude_sampled_contours` preserves the supplied
+stations when the triangulation permits it. The SolidCraft runner uses
+this entry point and checks volume convergence across three resolutions.
+It also checks that the patterned sockets have separate, complete inward
+cylindrical walls. That case stays partly graded because the source
+CAD face count cannot be recovered from triangles.
 
 For extrusion, bevel, sweep and revolve, the [cap check](crates/polygon-mesh/src/cap_boundary.rs)
 accepts exactly the directed boundary left by the triangles. It rejects

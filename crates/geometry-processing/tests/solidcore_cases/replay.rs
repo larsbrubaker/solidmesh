@@ -483,6 +483,12 @@ pub fn replay(
                     moved.translate(offset);
                     result = boolean(&[&result, &moved], CsgModes::Subtract)?;
                 }
+                if let (Some(pattern), Some(max)) = (
+                    pattern,
+                    case.expect.as_ref().ok().and_then(|e| e.cylinder_faces_max),
+                ) {
+                    check_socket_walls(&result, pattern.count[0] * pattern.count[1], max)?;
+                }
                 (id, result)
             }
             Built::Rotate {
@@ -656,4 +662,37 @@ fn bevel(
             Ok(None)
         }
     }
+}
+
+// A B-rep face count cannot be recovered from a mesh. As a separate
+// geometric check on the socket pattern, require one complete inward
+// cylinder per tool and account for every non-axial wall triangle.
+fn check_socket_walls(mesh: &Mesh, expected: usize, max: usize) -> Result<(), String> {
+    let cancel = CancelToken::new();
+    let features =
+        solidmesh::mesh::MeshFeatures::new(mesh, &cancel).map_err(|e| format!("{e:?}"))?;
+    features
+        .prepare_cylinders(&cancel)
+        .map_err(|e| format!("{e:?}"))?;
+    let mut seen = HashSet::new();
+    let mut count = 0;
+    for (i, f) in mesh.faces.iter().enumerate() {
+        let [a, b, c] = [f.v0, f.v1, f.v2].map(|j| mesh.vertices[j as usize].as_vector3());
+        if seen.contains(&i) || (0..3).any(|k| a[k] == b[k] && a[k] == c[k]) {
+            continue;
+        }
+        let fit = features
+            .cylinder(i, &cancel)
+            .map_err(|e| format!("socket wall {i}: {e:?}"))?;
+        if !fit.closed || !fit.inward || fit.faces.iter().any(|&j| !seen.insert(j)) {
+            return Err("incomplete, outward or overlapping socket wall".to_string());
+        }
+        count += 1;
+    }
+    if count != expected || count > max {
+        return Err(format!(
+            "found {count} cylindrical sockets, expected {expected} with maximum {max}"
+        ));
+    }
+    Ok(())
 }
