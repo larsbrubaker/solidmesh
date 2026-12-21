@@ -31,7 +31,10 @@ pub fn bevel_part(
 /// Like [`bevel_part`], but parallel cuts across a full side of an
 /// axis-aligned rectangular prism stop at tangency. At half the width
 /// the cuts meet. Beyond it the pair is refused with the checked fit,
-/// even when a crest could be built. Other shapes use the normal routes.
+/// even when a crest could be built. This mode also supports circular
+/// contacts and swept right-angle cuts that run off a face. The latter
+/// trim against the actual part, including pockets and holes. Unsupported
+/// profiles fall back to the standard construction.
 pub fn bevel_part_with_tangent_limit(
     request: BevelPartRequest,
     cancel: &CancelToken,

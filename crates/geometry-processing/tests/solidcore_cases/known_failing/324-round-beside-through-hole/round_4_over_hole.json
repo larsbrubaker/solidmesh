@@ -1,4 +1,0 @@
-{
-  "reason": "A 4 mm round whose rail on the top face runs over the through hole is refused (SizeExceedsFaceWidth, largest fit 2.5 mm); the case expects the round built through and contouring the hole. solidmesh has no construction for a rail that crosses a hole in its face.",
-  "seen": "the bevel refuses result (SizeExceedsFaceWidth)"
-}

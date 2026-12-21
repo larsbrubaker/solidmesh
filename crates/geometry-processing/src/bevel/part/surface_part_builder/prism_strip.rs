@@ -109,3 +109,22 @@ pub(super) fn cell(n: i32, i: i32, j: i32) -> ([[i32; 3]; 3], Option<[i32; 3]>) 
     };
     ([[i, j, k], [i + 1, j, k - 1], [i, j + 1, k - 1]], extra)
 }
+
+// Cutter stations are pairs of start/end vertices. Cap fans start
+// at the first station, so neither incident wall adds cap triangles.
+#[cfg_attr(verus_keep_ghost,verus_spec(r=>
+    requires 3<=n<=4098,0<=i<n,
+    ensures ({
+        let j=if i+1==n {0int}else{i+1};
+        &&& r.0==2*i && r.1==2*j
+        &&& 0<=r.0<r.0+1<2*n && 0<=r.1<r.1+1<2*n
+        &&& r.0+1<r.1 || r.1+1<r.0
+        &&& r.2==(0<i<n-1)
+        &&& r.2 ==> 1<r.0<r.1
+    }),
+))]
+pub(super) fn cutter_wall(n: i32, i: i32) -> (i32, i32, bool) {
+    let a = 2 * i;
+    let b = if i + 1 == n { 0 } else { a + 2 };
+    (a, b, a != 0 && b != 0)
+}

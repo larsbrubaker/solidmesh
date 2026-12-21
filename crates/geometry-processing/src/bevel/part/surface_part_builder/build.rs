@@ -201,6 +201,23 @@ impl BevelSurfacePartBuilder {
             check(cancellation_token)?;
             return Ok(answer);
         }
+        if self.tangent_limit
+            && self.routing == super::BevelRouting::MATTERCAD
+            && self.size.is_finite()
+            && self.size > 0.
+        {
+            if let Some((mesh, limit, at)) = self
+                .rim_profile(&contributing)
+                .or_else(|| self.arc_contact(&contributing))
+                .or_else(|| self.swept_cut(&contributing, cancellation_token))
+            {
+                check(cancellation_token)?;
+                if let Some(answer) = self.finish_profile(mesh, limit, at, &contributing, results) {
+                    return Ok(answer);
+                }
+            }
+            check(cancellation_token)?;
+        }
         let mut refused_loops: IndexMap<i32, Vec<BevelLoopFailure>> = IndexMap::new();
 
         let for_legacy = self.the_loops_the_sections_decline(&contributing);

@@ -169,6 +169,10 @@ impl Prism {
         }
         // Only handle profiles meeting across a complete face. Allow partial builds
         // and unrelated picks to keep their normal per-group decisions.
+        if tangent_limit && selected == [true; 4] && size < limit {
+            limit = size;
+            paired = selected;
+        }
         if size < limit || !limit.is_finite() || (size > limit && !tangent_limit) {
             return None;
         }
@@ -254,7 +258,7 @@ impl BevelSurfacePartBuilder {
         }
         let prism = Prism::read(self, loops)?;
         let count = prism.picked.iter().flatten().filter(|&&v| v).count();
-        let (mut mesh, limit, at) = if !self.round_profile && count == 12 {
+        let (mesh, limit, at) = if !self.round_profile && count == 12 {
             (prism.chamfer(self.size)?, self.size, Vector3::ZERO)
         } else if self.tangent_limit && count == 3 && self.round_profile {
             prism.corner_round(self.size, self.segments)?
@@ -272,13 +276,25 @@ impl BevelSurfacePartBuilder {
             )?
         };
         let mid = (prism.lo + prism.hi) * 0.5;
-        if !mesh.is_2_manifold()
-            || mesh.faces.iter().any(|f| {
-                outward(&mesh, mid, [f.v0, f.v1, f.v2]) <= 0.
-                    || !f.normal.length_squared().is_finite()
-                    || f.normal.length_squared() == 0.
-            })
-        {
+        if mesh.faces.iter().any(|f| {
+            outward(&mesh, mid, [f.v0, f.v1, f.v2]) <= 0.
+                || !f.normal.length_squared().is_finite()
+                || f.normal.length_squared() == 0.
+        }) {
+            return None;
+        }
+        self.finish_profile(mesh, limit, at, loops, rows)
+    }
+
+    pub(super) fn finish_profile(
+        &mut self,
+        mut mesh: Mesh,
+        limit: f64,
+        at: Vector3,
+        loops: &[Rc<RimLoop>],
+        rows: &mut [Option<BevelGroupResult>],
+    ) -> Option<Option<Mesh>> {
+        if !crate::bevel::surface::surface_mesh_closure::finish(&mut mesh, &mut Vec::new()).0 {
             return None;
         }
         if self.size > limit {

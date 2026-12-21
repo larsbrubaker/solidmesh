@@ -1,4 +1,0 @@
-{
-  "reason": "The rim round converges to about 0.18 mm^3 more removed than the closed form (limit 51.536 against 51.357, at 24, 48 and 96 sides, where the outline clean keeps every arc point) while the faceting allows only about 0.04. The rectangle's tiny end edges lie within the outline clean's distance of their neighbours, so the clean merges their points by contract, which moves the outline by under 1.5 um: far too little to account for 0.18 mm^3. Where the excess comes from in the bevel has not been traced.",
-  "seen": "removed's converged limit misses the closed form"
-}

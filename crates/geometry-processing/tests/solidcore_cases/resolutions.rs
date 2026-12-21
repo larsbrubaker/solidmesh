@@ -19,7 +19,7 @@
 //! the clean leaves whole keeps 48, 96 and 192 sides; halving further than needed only coarsens
 //! the extrapolation (its higher-order terms grow), so the rule stops at the first run it proves.
 //!
-//! - **An extruded or cylinder outline's curves** are proved with the clean's own test on the
+//! - **An extruded outline's curves** are proved with the clean's own test on the
 //!   points it is given: every point of a circle, and every point inside an arc, snapped to the
 //!   1 µm grid as the outline code snaps it, must lie at least the clean distance from the line
 //!   through its snapped neighbours (the clean merges a point closer than that). The clean's
@@ -110,14 +110,32 @@ pub fn finer(case: &Case, runs: [Resolution; 3]) -> Option<[Resolution; 3]> {
 /// turn into `finest`, arcs taking their share from `base` (see the header).
 fn clean_keeps_every_curve_point(case: &Case, finest: usize, base: usize) -> bool {
     case.steps.iter().all(|step| match step {
-        Step::Built(Built::Cylinder { radius, .. }) => {
-            let circle = Seg::Circle {
-                center: [0.0, 0.0],
-                radius: *radius,
-            };
-            curve_passes_the_clean(&circle, finest, base, clean_distance_units(2.0 * radius))
-        }
+        // A sampled cylinder is strictly convex and bypasses the grid.
+        // The replay checks that it actually retained every station.
+        Step::Built(Built::Cylinder { .. }) => true,
         Step::Built(Built::Extrude { profile, .. }) => {
+            // A convex sampled extrusion can keep points the micron
+            // clean would merge. Check the actual stored samples before
+            // allowing the finer triple, including the short end edges.
+            if let Ok(loops) = flatten_profile(profile, finest, base) {
+                if let [ring] = loops.as_slice() {
+                    if let Ok(m) =
+                        solidmesh::mesh::processors::outline_to_mesh::extrude_sampled_contours(
+                            &loops, 1.,
+                        )
+                    {
+                        if ring.len() * 2 == m.vertices.len()
+                            && ring.iter().all(|p| {
+                                m.vertices
+                                    .iter()
+                                    .any(|v| v.x == p.x as f32 && v.y == p.y as f32)
+                            })
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
             let clean = clean_distance_units(profile_size(profile, finest, base, false));
             profile
                 .iter()

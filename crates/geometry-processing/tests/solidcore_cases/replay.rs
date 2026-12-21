@@ -26,7 +26,7 @@ use solidmesh::clipper::DEFAULT_SCALING;
 use solidmesh::math::{Matrix4X4, Vector2, Vector3};
 use solidmesh::mesh::csg::boolean_processing::do_array;
 use solidmesh::mesh::csg::{BooleanOptions, CsgModes};
-use solidmesh::mesh::processors::outline_to_mesh::{extrude_contours, revolve_contours};
+use solidmesh::mesh::processors::outline_to_mesh::{extrude_sampled_contours, revolve_contours};
 use solidmesh::mesh::solids::platonic_solids::create_cube;
 use solidmesh::mesh::{CancelToken, Mesh};
 use solidmesh::{
@@ -365,7 +365,11 @@ pub fn replay(
                     sides,
                     base,
                 )?;
-                let mut mesh = extrude_contours(&contour, *height).map_err(|e| format!("{e:?}"))?;
+                let mut mesh =
+                    extrude_sampled_contours(&contour, *height).map_err(|e| format!("{e:?}"))?;
+                if mesh.vertices.len() != 2 * sides {
+                    return Err(format!("cylinder changed its {sides} samples"));
+                }
                 if let Some((lost, asked)) =
                     lost_outline_vertices(&extruded_keys(&mesh), &contour, &contour)
                 {
@@ -383,8 +387,8 @@ pub fn replay(
                 origin,
             } => {
                 let loops = flatten_profile(profile, sides, base)?;
-                let mut mesh =
-                    extrude_contours(&loops, distance.abs()).map_err(|e| format!("{e:?}"))?;
+                let mut mesh = extrude_sampled_contours(&loops, distance.abs())
+                    .map_err(|e| format!("{e:?}"))?;
                 if let Some((lost, asked)) =
                     lost_outline_vertices(&extruded_keys(&mesh), &loops, &loops)
                 {

@@ -9,6 +9,7 @@
 // responsibility: `build` (the build, the groups built together, the one pass, `say`) and
 // `try_together` (one attempt).
 
+mod arc_contact;
 pub mod build;
 pub mod cove_round_retry;
 pub mod level_line;
@@ -24,10 +25,13 @@ pub(crate) mod past_the_level_lines_room;
 mod prism;
 mod prism_corner;
 mod prism_strip;
+mod rail_profile;
 pub mod rim_after_its_partner;
 pub(crate) mod rim_loops;
+mod rim_profile;
 pub(crate) mod settled_pick;
 pub(crate) mod size_that_fits;
+mod swept_cut;
 pub mod touching_loops;
 pub mod try_together;
 
