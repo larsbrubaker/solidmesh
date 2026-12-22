@@ -9,8 +9,9 @@
 //! The fields themselves (`Mesh::face_colors`, `Mesh::face_textures`) live on `Mesh` in
 //! `mesh.rs`; the operations that rebuild the face list (`mesh.rs`, `mesh_editing.rs`,
 //! `mesh_extensions.rs`, `t_junctions.rs`) call [`Mesh::remap_face_data`] so the data follows
-//! the faces. Faces the corner restore leaves bare (a repair's caps) are textured from their
-//! neighbours in `face_texture_fill.rs`.
+//! the faces. A bevel and a repair paint their new face list by the surface each face lies on
+//! instead of by centroid (`face_color_surfaces.rs`). Faces the corner restore leaves bare (a
+//! repair's caps) are textured from their neighbours in `face_texture_fill.rs`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -194,6 +195,11 @@ impl Mesh {
     /// Restores per-face colors by matching each face's centroid to the nearest saved centroid,
     /// the colour [`Mesh::find_nearest_centroid_color`] gives for it (found through a kd-tree,
     /// `centroid_color_index.rs`). Does nothing for `None`.
+    ///
+    /// The nearest centroid is often on another surface: a flat side made of long thin triangles
+    /// has centroids far from most of its area, so a face cut out of it takes the color of
+    /// whatever small wall is close by. [`Mesh::restore_face_colors_from_surfaces`] asks which
+    /// surface the face lies on, and needs the source mesh to do it.
     pub fn restore_face_colors_from_centroids(&mut self, saved_colors: Option<&[CentroidColor]>) {
         let Some(saved_colors) = saved_colors else {
             return;

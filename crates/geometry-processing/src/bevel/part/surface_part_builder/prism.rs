@@ -318,7 +318,7 @@ impl BevelSurfacePartBuilder {
             }
             return Some(None);
         }
-        self.carry_the_colours_over(&mut mesh);
+        self.carry_the_colours_over(&mut mesh, loops);
         self.write_the_rows_that_built(loops, rows);
         Some(Some(mesh))
     }

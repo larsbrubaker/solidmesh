@@ -81,10 +81,11 @@
 //! functions of `dual_contouring`.
 //!
 //! Per-face colors and textures (`face_data`): `Mesh::face_colors` and
-//! `Mesh::face_textures` follow the faces through every rebuild, colors saved by face centroid
-//! come back through a nearest-centroid kd-tree (`centroid_color_index`), and booleans paint
-//! their result from the operands' colors and keep each operand face's picture and UVs
-//! (`csg::manifold_uv_channel`).
+//! `Mesh::face_textures` follow the faces through every rebuild. A bevel or a repair, which makes
+//! a new face list, paints it from the source surface each face lies on
+//! (`face_color_surfaces`), and booleans paint their result from the operands' colors and keep
+//! each operand face's picture and UVs (`csg::manifold_uv_channel`). Colors can also be saved by
+//! face centroid and restored from the nearest one (`centroid_color_index`).
 //!
 //! [`mesh_features`] finds what a person measures on a mesh: its sharp edges and the chains they
 //! form, the flat face round a triangle with its outline, circles fitted to hole rims, and the
@@ -111,6 +112,7 @@ pub mod csg;
 pub mod data_converters_2d;
 pub mod dual_contouring;
 mod face;
+mod face_color_surfaces;
 mod face_data;
 mod face_split;
 mod face_texture_fill;

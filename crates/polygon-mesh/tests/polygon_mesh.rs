@@ -11,6 +11,10 @@ mod centroid_color_restore_tests;
 mod closed_solid_repair_tests;
 #[path = "polygon_mesh/face_color_boolean_scenarios.rs"]
 mod face_color_boolean_scenarios;
+#[path = "polygon_mesh/face_color_gap_tests.rs"]
+mod face_color_gap_tests;
+#[path = "polygon_mesh/face_color_surface_tests.rs"]
+mod face_color_surface_tests;
 #[path = "polygon_mesh/face_color_tests.rs"]
 mod face_color_tests;
 #[path = "polygon_mesh/face_normal_tests.rs"]

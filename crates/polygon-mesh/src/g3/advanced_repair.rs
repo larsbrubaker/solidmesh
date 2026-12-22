@@ -3,8 +3,9 @@
 //! the face orientation (the kernel's shell-level repair, `csg::mesh_repair_rust`, falling back to
 //! g3's `MeshRepairOrientation`), interior or occluded removal (`remove_occluded_triangles`), crack
 //! repair and hole filling (the helpers `mesh_auto_repair` shares with the default path), with the
-//! retry and erosion rounds and the final cleanup. Face colors are carried across by face centroid,
-//! because the round trip through `DMesh3` renumbers faces.
+//! retry and erosion rounds and the final cleanup. Face colors are carried across by the
+//! surface each face lies on (`face_color_surfaces.rs`), because the round trip through `DMesh3`
+//! renumbers faces.
 //!
 //! [`Mesh::advanced_repaired_with_g3_orientation`] is the same pipeline as the obsolete Repair
 //! operation runs it, for designs saved with that object: every orientation pass is g3's
@@ -114,8 +115,7 @@ impl Mesh {
         options: &AdvancedRepairOptions,
         cancel: &CancelToken,
     ) -> Result<Mesh, MeshAutoRepairError> {
-        // Save per-face colors before DMesh3 conversion (which loses them)
-        let saved_face_colors = self.save_face_centroid_colors();
+        // Saved before the DMesh3 conversion, which loses them.
         let saved_textures = self.save_face_corner_textures();
         let untextured_before = self.save_untextured_face_corners();
 
@@ -130,7 +130,9 @@ impl Mesh {
             Ok(Outcome::Welded(mesh)) => Ok(mesh),
             Ok(Outcome::Repaired(dmesh3)) => {
                 let mut result = dmesh3.to_mesh();
-                result.restore_face_colors_from_centroids(saved_face_colors.as_deref());
+                // From the welded copy where there is one: a weld can move a face off the surface
+                // it had, and the copy's colors followed its faces.
+                result.restore_face_colors_from_surfaces(in_mesh.as_ref().unwrap_or(self));
                 result.restore_face_textures_from_corners(&saved_textures);
                 result.texture_new_faces_from_neighbors(&untextured_before);
                 Ok(result)

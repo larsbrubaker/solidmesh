@@ -61,7 +61,7 @@ impl BevelSurfacePartBuilder {
             attempt.condemned = answer.condemned;
 
             if let Some(mut level_line_mesh) = answer.mesh {
-                self.carry_the_colours_over(&mut level_line_mesh);
+                self.carry_the_colours_over(&mut level_line_mesh, contributing);
                 self.write_the_rows_that_built(contributing, results);
                 attempt.mesh = Some(level_line_mesh);
 
@@ -224,7 +224,7 @@ impl BevelSurfacePartBuilder {
 
         self.blend_faces_of_the_last_build = blend;
 
-        self.carry_the_colours_over(&mut mesh);
+        self.carry_the_colours_over(&mut mesh, contributing);
 
         for index in group_indices {
             // Built, and with one thing left to say: a free end that stopped SQUARE because the
@@ -262,13 +262,23 @@ impl BevelSurfacePartBuilder {
         Ok(attempt)
     }
 
-    /// The source's per-face colours carried onto the built mesh, the
-    /// same way the boolean path carries them: by nearest centroid. Read in the working mesh's own
-    /// space, before the item matrix carries the result out of it, so the two sets of centroids
-    /// are measured in one frame. An unpainted source has nothing to carry and costs nothing.
-    pub fn carry_the_colours_over(&self, mesh: &mut Mesh) {
-        let saved = self.working_mesh.save_face_centroid_colors();
-        mesh.restore_face_colors_from_centroids(saved.as_deref());
+    /// The source's per-face colours carried onto the mesh built from `loops`: a face the build
+    /// kept wears the colour of the surface it lies on, and a face it laid the colour of the faces
+    /// its picked edges join (`Mesh::restore_face_colors_from_surfaces_and_edges` says which where
+    /// those two differ). Told apart by where they lie rather than by the build's own list of
+    /// blend faces, which only the sections construction fills in. Read in the working mesh's own
+    /// space, before the item matrix carries the result out of it. An unpainted source has nothing
+    /// to carry and costs nothing.
+    pub fn carry_the_colours_over(&self, mesh: &mut Mesh, loops: &[Rc<RimLoop>]) {
+        let picked: Vec<i32> = loops
+            .iter()
+            .flat_map(|one| one.mesh_edges.iter().copied())
+            .collect();
+        mesh.restore_face_colors_from_surfaces_and_edges(
+            &self.working_mesh,
+            &self.working_mesh_graph,
+            &picked,
+        );
     }
 
     /// The advisory a refused build is written with: its own, or - where the sections route

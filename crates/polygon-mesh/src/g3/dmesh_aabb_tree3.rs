@@ -1,18 +1,22 @@
 //! The part of geometry3Sharp's `DMeshAABBTree3` the signed distance grid and the mesh repair
 //! reach: the default top-down midpoint build, `FindNearestTriangle`, and `FindNearestHitTriangle`
 //! with its `TriangleFilterF`, plus `any_triangle_within`, a yes/no search that stops at the first
-//! triangle within a radius. The fast winding number over the same tree is `fast_winding`.
+//! triangle within a radius, and `visit_triangles_within`, which hands over every one its caller
+//! still wants. The fast winding number over the same tree is `fast_winding`.
 //!
 //! The build and the searches read a mesh only through `TreeMesh` (`triangle_table.rs`): its
 //! live triangle ids, corners, centroids and bounds. A tree is over a `DMesh3` unless it says
-//! otherwise; the reducer builds one over a `TriangleTable` of the original, which answers
-//! exactly as the `DMesh3` it was taken from, so the tree is the same to the bit. The nearest
+//! otherwise. The reducer builds one over a `TriangleTable` of the original, which answers
+//! exactly as the `DMesh3` it was taken from, so the tree is the same to the bit; the face colors
+//! (`face_color_surfaces.rs`) build theirs over a table of a `Mesh`'s faces or edges. The nearest
 //! pair search (`dmesh_aabb_tree3_pairs.rs`) and the fast winding number stay over `DMesh3`.
 //!
 //! The layout is g3's: float box centres and extents per box, `box_to_index` into one
 //! `index_list` whose leading part holds the leaf triangle lists (`[N t1 .. tN]`) and whose tail
 //! holds the internal nodes (one child as `-(child + 1)`, two as `child + 1` pairs). The query
-//! reads the boxes padded by g3's `box_eps`, so it prunes exactly where g3 does.
+//! reads the boxes padded by g3's `box_eps`, so it prunes exactly where g3 does. That padding is
+//! less than the rounding of a box a few hundred units from the origin, so a search there can miss
+//! a triangle by that much; `visit_triangles_within` pads by the rounding too and misses none.
 
 use super::dmesh3::{tri_distance_sqr, AxisAlignedBox3d, DMesh3};
 use super::ray_intersection::{is_normalized, ray_box_intersect_t, ray_triangle_intersects, Ray3d};
@@ -252,6 +256,86 @@ impl<'a, M: TreeMesh> DMeshAABBTree3<'a, M> {
             || (second_dist <= radius_sqr && self.any_within(second, p, radius_sqr))
     }
 
+    /// Calls `visit` with the triangles at or within `radius` of `p` and their squared distances,
+    /// nearer boxes first. `visit` answers the squared distance still worth looking to, which only
+    /// ever draws the search in: the largest so far keeps every triangle coming, the best distance
+    /// found keeps those as near or nearer, and a negative one ends the search. A caller choosing
+    /// among equally near triangles sees them all here, however far from the origin the mesh is,
+    /// where the nearest searches keep whichever they met first.
+    pub(crate) fn visit_triangles_within(
+        &self,
+        p: [f64; 3],
+        radius: f64,
+        visit: &mut impl FnMut(i32, f64) -> f64,
+    ) {
+        self.visit_within(self.root_index, p, &mut (radius * radius), visit);
+    }
+
+    /// [`Self::any_triangle_within`] for the triangles `filter` accepts, right however far from
+    /// the origin the mesh is.
+    pub(crate) fn any_triangle_within_where(
+        &self,
+        p: [f64; 3],
+        radius: f64,
+        filter: impl Fn(i32) -> bool,
+    ) -> bool {
+        let mut found = false;
+        self.visit_triangles_within(p, radius, &mut |tid, _| {
+            found = found || filter(tid);
+            if found {
+                -1.0
+            } else {
+                f64::INFINITY
+            }
+        });
+        found
+    }
+
+    fn visit_within(
+        &self,
+        i_box: i32,
+        p: [f64; 3],
+        reach_sqr: &mut f64,
+        visit: &mut impl FnMut(i32, f64) -> f64,
+    ) {
+        let idx = self.box_to_index[i_box as usize] as usize;
+        if (idx as i32) < self.triangles_end {
+            let num_tris = self.index_list[idx] as usize;
+            for &ti in &self.index_list[idx + 1..=idx + num_tris] {
+                if *reach_sqr < 0.0 {
+                    return;
+                }
+                let dist_sqr = tri_distance_sqr(&self.mesh.get_tri_vertices(ti as usize), p);
+                if dist_sqr <= *reach_sqr {
+                    *reach_sqr = reach_sqr.min(visit(ti, dist_sqr));
+                }
+            }
+            return;
+        }
+        let child1 = self.index_list[idx];
+        if child1 < 0 {
+            let child1 = -child1 - 1;
+            if self.whole_box_distance_sqr(child1, p) <= *reach_sqr {
+                self.visit_within(child1, p, reach_sqr, visit);
+            }
+            return;
+        }
+        let child1 = child1 - 1;
+        let child2 = self.index_list[idx + 1] - 1;
+        let mut children = [
+            (self.whole_box_distance_sqr(child1, p), child1),
+            (self.whole_box_distance_sqr(child2, p), child2),
+        ];
+        if children[1].0 < children[0].0 {
+            children.swap(0, 1);
+        }
+        for (distance_sqr, child) in children {
+            if distance_sqr <= *reach_sqr {
+                self.visit_within(child, p, reach_sqr, visit);
+            }
+        }
+    }
+
     /// The nearest triangle `filter` accepts strictly within `max_dist` (`f64::MAX` for no
     /// limit), or -1. A caller that must stay on one sheet of a thin wall filters out the facing
     /// sheet here rather than taking whatever is nearest.
@@ -415,6 +499,22 @@ impl<'a, M: TreeMesh> DMeshAABBTree3<'a, M> {
             max: std::array::from_fn(|a| c[a] as f64 + half[a]),
         };
         ray_box_intersect_t(ray, &bx).unwrap_or(f64::MAX)
+    }
+
+    /// The distance to the box widened by its own rounding as well as `box_eps`, so it is never
+    /// more than the distance to anything inside. The centre, the extent and their sum are each
+    /// rounded to within half an `f32` step of the box's largest coordinate; four steps cover it.
+    fn whole_box_distance_sqr(&self, i_box: i32, p: [f64; 3]) -> f64 {
+        let c = self.box_centers[i_box as usize].map(f64::from);
+        let e = self.box_extents[i_box as usize].map(f64::from);
+        let half: [f64; 3] = std::array::from_fn(|a| {
+            e[a] + f64::from(BOX_EPS) + 4.0 * f64::from(EPSILON_F) * (c[a].abs() + e[a])
+        });
+        let bx = AxisAlignedBox3d {
+            min: std::array::from_fn(|a| c[a] - half[a]),
+            max: std::array::from_fn(|a| c[a] + half[a]),
+        };
+        bx.distance_squared(p)
     }
 
     /// The box widened by `box_eps` in float, then measured in double.

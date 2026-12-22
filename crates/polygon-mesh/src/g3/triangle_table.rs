@@ -4,7 +4,9 @@
 //! edges, edge lists or reference counts. `DMesh3` implements the trait with its own methods, so
 //! every tree over a `DMesh3` is the one it always was; the reducer keeps its copy of the
 //! original as a `TriangleTable` (`reducer_mesh.rs`), about a fifth of a `DMesh3`'s size, which is
-//! all its distance guard and Maintain Surface projection read.
+//! all its distance guard and Maintain Surface projection read. A table can also be taken straight
+//! from a [`Mesh`]'s faces or from segments between its vertices, which is how the face colors
+//! find the surface or edge nearest a face (`face_color_surfaces.rs`).
 //!
 //! A table answers exactly as the `DMesh3` it was taken from: the same ids in the same ascending
 //! order, the same f64 corners, and the centroid and bounds through the same functions
@@ -12,6 +14,7 @@
 //! boxes, the same splits and the same answers to the bit.
 
 use super::dmesh3::{tri_bounds, tri_centroid, AxisAlignedBox3d, DMesh3};
+use crate::mesh::Mesh;
 
 /// The mesh a spatial tree is built over and searched in.
 pub(crate) trait TreeMesh {
@@ -66,6 +69,33 @@ impl TriangleTable {
             triangles: mesh.triangles.clone(),
             live_vertices: (!all_vertices).then(|| mesh.vertex_indices().collect()),
             live_triangles: (!all_triangles).then(|| mesh.triangle_indices().collect()),
+        }
+    }
+
+    /// A [`Mesh`]'s faces, each by its own index, whether or not they make a manifold.
+    pub(crate) fn of_faces(mesh: &Mesh) -> Self {
+        Self::of_corners(
+            mesh,
+            mesh.faces.iter().map(|f| [f.v0, f.v1, f.v2]).collect(),
+        )
+    }
+
+    /// Straight segments between vertices of `mesh`, each as the triangle that has no width, so
+    /// a tree over them answers which segment is nearest.
+    pub(crate) fn of_segments(mesh: &Mesh, segments: impl Iterator<Item = [i32; 2]>) -> Self {
+        Self::of_corners(mesh, segments.map(|[a, b]| [a, b, b]).collect())
+    }
+
+    fn of_corners(mesh: &Mesh, triangles: Vec<[i32; 3]>) -> Self {
+        TriangleTable {
+            vertices: mesh
+                .vertices
+                .iter()
+                .map(|v| [f64::from(v.x), f64::from(v.y), f64::from(v.z)])
+                .collect(),
+            triangles,
+            live_vertices: None,
+            live_triangles: None,
         }
     }
 

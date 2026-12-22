@@ -17,6 +17,10 @@ pub(crate) mod part_level_line_known_room_tests;
 pub(crate) mod part_level_line_settle_tests;
 #[path = "part/part_no_group_without_a_row_tests.rs"]
 pub(crate) mod part_no_group_without_a_row_tests;
+#[path = "part/part_painted_edge_tests.rs"]
+mod part_painted_edge_tests;
+#[path = "part/part_painted_plate_tests.rs"]
+mod part_painted_plate_tests;
 #[path = "part/part_partial_round_tests.rs"]
 pub(crate) mod part_partial_round_tests;
 #[path = "part_pick_memo_crossing_tests.rs"]

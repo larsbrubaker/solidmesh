@@ -267,10 +267,10 @@ impl std::error::Error for MeshAutoRepairError {}
 impl crate::Mesh {
     /// The geometry half of the Repair operation's default (non-Advanced) path: the mesh into a
     /// `DMesh3`, `MeshAutoRepair::apply`, then back to a [`crate::Mesh`] from that same `DMesh3`.
-    /// Face colors are not carried (the caller saves and restores them by face centroid, since the
-    /// round trip renumbers faces); face textures are, onto the faces whose corners did not move,
-    /// and the caps the repair adds take the picture and UVs of the textured faces around them, so
-    /// a textured mesh comes back textured everywhere it was.
+    /// Face colors are not carried, since the round trip renumbers faces: the caller puts them back
+    /// with [`crate::Mesh::restore_face_colors_from_surfaces`]. Face textures are, onto the faces
+    /// whose corners did not move, and the caps the repair adds take the picture and UVs of the
+    /// textured faces around them, so a textured mesh comes back textured everywhere it was.
     pub fn auto_repaired(&self) -> Result<crate::Mesh, MeshAutoRepairError> {
         let saved_textures = self.save_face_corner_textures();
         let untextured_before = self.save_untextured_face_corners();
