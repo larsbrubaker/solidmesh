@@ -226,9 +226,10 @@ impl BevelPickMemo {
     /// A stamp of the mesh's whole CONTENT - every vertex position's raw bits and
     /// every face's indices, folded into one 64-bit FNV-1a.
     ///
-    /// Taken here and not from `Mesh::get_long_hash_code`, which SAMPLES: on a big part an upstream
-    /// edit that moves a small feature can move only vertices between the samples, and the
-    /// operation would be handed the room read BEFORE the edit for the rest of its life. A 64-bit
+    /// Every vertex and face enters it, because an upstream edit that moves a small feature of a
+    /// big part must not hand the operation the room read BEFORE the edit for the rest of its life.
+    /// Taken here and not from `Mesh::get_long_hash_code`, which also reads the face colors and
+    /// pictures: the room depends on the shape alone, so a repaint keeps it. A 64-bit
     /// hash can in principle collide; every byte of the geometry enters it, so a collision needs
     /// an adversary rather than an edit.
     #[doc(hidden)]

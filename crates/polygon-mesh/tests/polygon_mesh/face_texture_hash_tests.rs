@@ -1,5 +1,5 @@
 //! A textured mesh's long hash keys the stored assets saved designs point at, so it is pinned:
-//! the faces, their UVs and each picture's size and sampled bytes must hash to the same value on
+//! the faces, their UVs and each picture's size and bytes must hash to the same value on
 //! every build, whatever type the mesh holds its pictures through. The pictures here have the
 //! byte layout of the app's image (`test_picture`), and mattercad-geometry pins the same hash with
 //! the image itself.
@@ -13,7 +13,7 @@ use solidmesh_mesh::{FaceTextureData, Mesh};
 use crate::test_picture::TestPicture;
 
 /// A `width` by `height` picture whose every byte depends on its position and `seed`, so a
-/// sampled byte that moved or changed changes the hash.
+/// byte that moved or changed changes the hash.
 fn patterned_image(width: i32, height: i32, seed: u8) -> Arc<TestPicture> {
     let mut image = TestPicture::new(width, height);
     for (index, byte) in image.bytes_mut().iter_mut().enumerate() {
@@ -27,8 +27,8 @@ fn uv(x: f64, y: f64) -> Vector2Float {
     Vector2Float::new(x, y)
 }
 
-/// A cube wearing two pictures (one large enough that its bytes are sampled, one small enough to
-/// hash whole) on alternating faces, plus one texture entry with no picture.
+/// A cube wearing two pictures (one large enough to hash eight bytes at a time, one small enough
+/// to hash byte by byte) on alternating faces, plus one texture entry with no picture.
 fn textured_cube() -> (Mesh, Arc<TestPicture>, Arc<TestPicture>) {
     let mut mesh = create_cube(10.0, 20.0, 30.0);
     let large = patterned_image(64, 48, 7);
@@ -56,7 +56,7 @@ fn textured_cube() -> (Mesh, Arc<TestPicture>, Arc<TestPicture>) {
 #[test]
 fn a_textured_meshs_long_hash_is_pinned() {
     let (mesh, _, _) = textured_cube();
-    assert_eq!(mesh.get_long_hash_code(), 10_198_547_439_505_253_836);
+    assert_eq!(mesh.get_long_hash_code(), 6_492_956_474_376_341_064);
 }
 
 #[test]

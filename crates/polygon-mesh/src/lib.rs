@@ -58,7 +58,7 @@
 //! # How the crate is laid out
 //!
 //! The Mesh core: [`Mesh`] (f32 vertices, indexed [`Face`]s with normals; welding,
-//! winding, hashing, transforms, bounds), its face/edge queries ([`MeshEdgeGraph`], also built in
+//! winding, transforms, bounds, and the hash of all of it in `mesh_hash`), its face/edge queries ([`MeshEdgeGraph`], also built in
 //! steps by [`MeshEdgeGraphSteps`],
 //! [`MeshEdge`], [`VertexFaceList`]), volume and area (`mesh_measure`), the vertex sorters,
 //! the Platonic solids, STL read/write and the split into separate volumes (`processors`). The
@@ -129,6 +129,7 @@ mod mesh_edge_graph_steps;
 mod mesh_editing;
 mod mesh_extensions;
 pub mod mesh_features;
+mod mesh_hash;
 mod mesh_measure;
 pub mod processors;
 pub mod ray_tracer;

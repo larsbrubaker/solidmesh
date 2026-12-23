@@ -39,6 +39,8 @@ mod mesh_distance_shared_solid_tests;
 mod mesh_edge_graph_steps_tests;
 #[path = "polygon_mesh/mesh_edge_graph_tests.rs"]
 mod mesh_edge_graph_tests;
+#[path = "polygon_mesh/mesh_hash_tests.rs"]
+mod mesh_hash_tests;
 #[path = "polygon_mesh/mesh_measure_tests.rs"]
 mod mesh_measure_tests;
 #[path = "polygon_mesh/mesh_sdf_grid_async_tests.rs"]

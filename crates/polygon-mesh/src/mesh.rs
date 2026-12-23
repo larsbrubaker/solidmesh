@@ -1,6 +1,7 @@
 //! `Mesh`: a triangle mesh of f32 vertices and indexed faces, with its constructors, equality,
-//! winding, welding, hashing, change tracking, transforms, bounds and face creation. The other
-//! mesh helpers live in `mesh_extensions.rs`; measurements in `mesh_measure.rs`.
+//! winding, welding, change tracking, transforms, bounds and face creation. The other mesh helpers
+//! live in `mesh_extensions.rs`; measurements in `mesh_measure.rs`; the hash of a mesh in
+//! `mesh_hash.rs`.
 //!
 //! Vertex merging, the vertex BVH and splitting faces and meshes are in `mesh_editing.rs`.
 //!
@@ -13,11 +14,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::OnceLock;
 
-use solidmesh_math::texture::TexturePixels;
-use solidmesh_math::Color;
-use solidmesh_math::{
-    long_hash, AxisAlignedBoundingBox, Matrix4X4, Vector3, Vector3Float, LONG_HASH_SEED,
-};
+use solidmesh_math::{AxisAlignedBoundingBox, Color, Matrix4X4, Vector3, Vector3Float};
 
 use crate::face::{Face, FaceList};
 use crate::face_data::{FaceTextureData, FaceTextures};
@@ -45,25 +42,6 @@ pub struct Mesh {
     long_hash_before_clean: OnceLock<u64>,
     transformed_aabb_cache: TransformedAabbCache,
     pub(crate) convex_hull_cache: ConvexHullCache,
-}
-
-/// FNV-1a over the int's 4 little-endian bytes.
-pub(crate) fn int_long_hash(value: i32, hash: u64) -> u64 {
-    long_hash::compute_hash(&value.to_le_bytes(), hash)
-}
-
-/// FNV-1a over a picture's size and up to ~4096 of its bytes, evenly sampled, so hashing a large
-/// texture stays cheap while two different pictures of one size still almost always differ.
-fn image_long_hash(image: Option<&dyn TexturePixels>, hash: u64) -> u64 {
-    let Some(image) = image else {
-        return int_long_hash(-1, hash);
-    };
-    let mut hash = int_long_hash(image.width(), hash);
-    hash = int_long_hash(image.height(), hash);
-    let bytes = image.pixel_bytes();
-    let step = (bytes.len() / 4096).max(1);
-    let sampled: Vec<u8> = bytes.iter().step_by(step).copied().collect();
-    long_hash::compute_hash(&sampled, hash)
 }
 
 /// A dictionary key under which 0.0 and -0.0 are alike and every NaN is alike, so welding
@@ -219,68 +197,6 @@ impl Mesh {
 
             self.mark_as_changed();
         }
-    }
-
-    /// FNV-1a over the vertex and face counts, up to ~1000 sampled vertices and ~10000 sampled
-    /// faces, the face colors and the face textures, starting from `hash`.
-    pub fn get_long_hash_code_with(&self, hash: u64) -> u64 {
-        let mut hash = int_long_hash(self.vertices.len() as i32, hash);
-        hash = int_long_hash(self.faces.len() as i32, hash);
-
-        // we want to at most consider 100000 vertices
-        let vertex_step = (self.vertices.len() / 1000).max(1);
-        for vertex in self.vertices.iter().step_by(vertex_step) {
-            hash = vertex.get_long_hash_code_with(hash);
-        }
-
-        // we want to at most consider 100000 faces
-        let face_step = (self.faces.len() / 10000).max(1);
-        for face in self.faces.iter().step_by(face_step) {
-            hash = int_long_hash(face.v0, hash);
-            hash = int_long_hash(face.v1, hash);
-            hash = int_long_hash(face.v2, hash);
-        }
-
-        // Include the face colors so meshes with different per-face colors produce different
-        // hashes and aren't served from stale cache
-        if let Some(face_colors) = &self.face_colors {
-            hash = int_long_hash(face_colors.len() as i32, hash);
-            let color_step = (face_colors.len() / 1000).max(1);
-            for color in face_colors.iter().step_by(color_step) {
-                hash = color.get_long_hash_code(hash);
-            }
-        }
-
-        // Include the face textures (which faces, their UVs and their pictures) so a textured
-        // mesh never shares a stored asset with the same shape untextured or wearing another
-        // picture. A mesh without textures hashes as it always has.
-        if !self.face_textures.is_empty() {
-            hash = int_long_hash(self.face_textures.len() as i32, hash);
-            let texture_step = (self.face_textures.len() / 1000).max(1);
-            let mut last_image: Option<&std::sync::Arc<dyn TexturePixels>> = None;
-            for (&face, texture) in self.face_textures.iter().step_by(texture_step) {
-                hash = int_long_hash(face, hash);
-                for uv in [texture.uv0, texture.uv1, texture.uv2] {
-                    hash = int_long_hash(uv.x.to_bits() as i32, hash);
-                    hash = int_long_hash(uv.y.to_bits() as i32, hash);
-                }
-                let same_as_last = matches!(
-                    (last_image, &texture.image),
-                    (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b)
-                );
-                if !same_as_last {
-                    hash = image_long_hash(texture.image.as_deref(), hash);
-                    last_image = texture.image.as_ref();
-                }
-            }
-        }
-
-        hash
-    }
-
-    /// [`Mesh::get_long_hash_code_with`] from the default FNV seed.
-    pub fn get_long_hash_code(&self) -> u64 {
-        self.get_long_hash_code_with(LONG_HASH_SEED)
     }
 
     /// Invalidates the cached bounds and bumps [`Mesh::changed_count`].
