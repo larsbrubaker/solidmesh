@@ -16,7 +16,7 @@ use super::{
 pub enum BvhCreationOptions {
     /// Every item in one flat [`UnboundCollection`]: no build time, slow tracing.
     SingleUnboundCollection,
-    /// The Morton-code builder, then a surface-area pass (MatterCAD's default).
+    /// TinyBVH's double-precision bounds builder (MatterCAD's default).
     #[default]
     LocalOrderClustering,
 }
@@ -24,6 +24,9 @@ pub enum BvhCreationOptions {
 /// A node of two children and their joint bounds.
 pub struct BoundingVolumeHierarchy {
     pub(super) aabb: AxisAlignedBoundingBox,
+    // Shared by all interior nodes of a triangle hierarchy. Public bounds
+    // stay exact for placement, containment and mesh identity checks.
+    trace_padding: f64,
     pub(super) left: TraceableRef,
     pub(super) right: TraceableRef,
     pub(super) splitting_plane: usize,
@@ -40,6 +43,14 @@ impl BoundingVolumeHierarchy {
     /// The node over `node_a` and `node_b`, split along its longest axis (z on ties with it,
     /// y on an x/y tie).
     pub fn new(node_a: TraceableRef, node_b: TraceableRef) -> Self {
+        Self::with_padding(node_a, node_b, 0.0)
+    }
+
+    pub(super) fn with_padding(
+        node_a: TraceableRef,
+        node_b: TraceableRef,
+        trace_padding: f64,
+    ) -> Self {
         let left_bounds = node_a.get_axis_aligned_bounding_box();
         let right_bounds = node_b.get_axis_aligned_bounding_box();
         let aabb = left_bounds + right_bounds;
@@ -50,10 +61,13 @@ impl BoundingVolumeHierarchy {
             2
         };
         let monotone = is_sound(&aabb);
-        let left_descends = monotone && is_sound_node_inside(&node_a, &left_bounds, &aabb);
-        let right_descends = monotone && is_sound_node_inside(&node_b, &right_bounds, &aabb);
+        let left_descends =
+            monotone && is_sound_node_inside(&node_a, &left_bounds, &aabb, trace_padding);
+        let right_descends =
+            monotone && is_sound_node_inside(&node_b, &right_bounds, &aabb, trace_padding);
         BoundingVolumeHierarchy {
             aabb,
+            trace_padding,
             left: node_a,
             right: node_b,
             splitting_plane,
@@ -61,6 +75,14 @@ impl BoundingVolumeHierarchy {
             left_descends,
             right_descends,
         }
+    }
+
+    pub(super) fn trace_bounds(&self) -> AxisAlignedBoundingBox {
+        let mut bounds = self.aabb;
+        if self.trace_padding > 0.0 {
+            bounds.expand(self.trace_padding);
+        }
+        bounds
     }
 
     pub fn left(&self) -> &TraceableRef {
@@ -108,11 +130,12 @@ fn is_sound_node_inside(
     child: &TraceableRef,
     child_bounds: &AxisAlignedBoundingBox,
     parent: &AxisAlignedBoundingBox,
+    parent_padding: f64,
 ) -> bool {
     child
         .as_any()
         .downcast_ref::<BoundingVolumeHierarchy>()
-        .is_some_and(|node| node.monotone)
+        .is_some_and(|node| node.monotone && node.trace_padding <= parent_padding)
         && (0..3).all(|axis| {
             parent.min_xyz[axis] <= child_bounds.min_xyz[axis]
                 && child_bounds.max_xyz[axis] <= parent.max_xyz[axis]
@@ -174,7 +197,7 @@ impl Traceable for BoundingVolumeHierarchy {
     }
 
     fn get_closest_intersection<'a>(&'a self, ray: &mut Ray) -> Option<IntersectInfo<'a>> {
-        if !ray.intersection(&self.aabb) {
+        if !ray.intersection(&self.trace_bounds()) {
             return None;
         }
 
@@ -234,7 +257,7 @@ impl Traceable for BoundingVolumeHierarchy {
         ray: &Ray,
     ) -> Result<Vec<IntersectInfo<'a>>, RayTracerError> {
         let mut hits = Vec::new();
-        if ray.intersection(&self.aabb) {
+        if ray.intersection(&self.trace_bounds()) {
             let (check_first, check_second) = self.ordered_children(ray.direction_normal);
             for child in [check_first, check_second] {
                 hits.extend(

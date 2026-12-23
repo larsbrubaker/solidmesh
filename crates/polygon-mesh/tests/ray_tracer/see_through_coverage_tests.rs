@@ -348,3 +348,30 @@ fn a_see_through_part_resting_on_what_its_rest_rules_cover_renders_as_one_lifted
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn a_line_meets_both_partly_present_faces_at_a_glass_rest() {
+    let scene = picture_stack(Support::SeeThrough, true, 0.0);
+    // Start inside the top box, with its exit and the lower box's entry at z = 20.
+    let line = |absent: &[usize]| {
+        let ray = Ray::with_limits(
+            Vector3::new(3.0, 1.0, 30.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            0.0,
+            f64::INFINITY,
+            IntersectionType::Both,
+        );
+        scene.line_vertex_at(ray, absent).unwrap().unwrap()
+    };
+    let there = line(&[]);
+    assert_eq!(there.decided, [2]);
+    assert_eq!(there.vertex.part, 2);
+    assert_eq!(there.vertex.across, Some(1));
+    let absent = line(&[2]);
+    assert_eq!(absent.decided, [2, 1]);
+    assert_eq!(absent.vertex.part, 1);
+    assert_eq!(absent.position.z, 20.0);
+    let both = line(&[2, 1]);
+    assert_eq!(both.decided, [2, 1]);
+    assert_eq!(both.vertex.part, 0);
+}

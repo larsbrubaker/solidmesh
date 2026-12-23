@@ -46,7 +46,7 @@ impl crate::Mesh {
         let (mut mesh, face_data) = self.to_dmesh3_with_face_data();
         let guarded = guarded(&face_data, options);
         let original = (guarded || options.on_surface).then(|| TriangleTable::of(&mesh));
-        let tree = original.as_ref().map(DMeshAABBTree3::new);
+        let tree = original.as_ref().map(DMeshAABBTree3::for_reduction);
         let target = tree.as_ref().map(MeshProjectionTarget::new);
         let mut reducer = Reducer::new(&mut mesh);
         configure(

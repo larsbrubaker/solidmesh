@@ -1,6 +1,6 @@
 //! The pieces of geometry3Sharp (<https://github.com/gradientspace/geometry3Sharp>, Copyright Ryan
 //! Schmidt / gradientspace, Boost Software License 1.0) that this crate uses: an append-only
-//! `DMesh3` with its topology edits, the top-down `DMeshAABBTree3` and its
+//! `DMesh3` with its topology edits, the TinyBVH-backed `DMeshAABBTree3` and its
 //! nearest-triangle query, the mesh signed distance grid in its narrow-band flood mode (for
 //! `sdf::MeshSdfGrid`) and its default signed narrow-band mode (`signed_distance_grid`), the
 //! implicit functions and boolean operators (`implicit3d`), and `MarchingCubes` /

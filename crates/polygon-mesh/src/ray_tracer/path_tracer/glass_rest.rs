@@ -29,16 +29,16 @@
 //! face inside the footprint's rounding, is taken into the glass's surface the same way, so light
 //! never reaches the opaque surface under the glass without crossing the glass's surface.
 //!
-//! **Glass there on this crossing, on a fully there surface.** A contact is used only where the
-//! part under the glass is at opacity 1, and the glass is there on this crossing: the hit is
+//! **Glass there on this crossing.** When the part under the glass is at opacity 1, the hit is
 //! asked about only after the line found its part there, which at opacity 1 is a stop that draws
 //! no random number and counts no crossing, and below 1 is the line's one draw at that face
 //! (`see_through_rest` makes the glass's face the one met first on either tie outcome). So
 //! see-through glass found there leaves through its resting face by the same exit event and step
 //! across as fully there glass. A hit on the opaque face is taken as the glass's face only for
 //! glass at opacity 1, whose presence needs no draw. A part elsewhere in the scene being partly
-//! there changes nothing, and a surface less than fully there under glass is no contact: the path
-//! decides at whichever face a trace returns, as any two faces.
+//! there changes nothing. When both glass and support are partly present, the line meets
+//! the glass first and the support gets its own decision across the contact. Fully present
+//! glass over a partly present support keeps the ordinary trace rule.
 //!
 //! **Random draws.** Glass at opacity 1 on a surface at opacity 1 passes the gate exactly where it
 //! always did, so every draw stays where it was. For see-through glass on a fully there surface
@@ -146,10 +146,13 @@ pub(super) fn resting_vertex(
         return Ok((part, point, None));
     };
     let here_glass = scene.surface(part).is_some_and(is_glass);
-    // The hit part was found there by the line before this is asked; the part across, never asked
-    // here, has to be there for everyone (see the header).
+    // Partly present glass was already found there by the line. Its support's
+    // presence is decided when the bounce crosses onto that support.
     let (glass_there, under_there) = if here_glass {
-        (true, fully_there(scene, contact.part))
+        (
+            true,
+            !fully_there(scene, part) || fully_there(scene, contact.part),
+        )
     } else {
         (fully_there(scene, contact.part), fully_there(scene, part))
     };

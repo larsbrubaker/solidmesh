@@ -1,7 +1,6 @@
-//! The bounding-volume hierarchy MatterCAD builds over mesh vertices and test geometry
-//! (after ChevyRay's MIT-licensed BVH): [`BvhTree`], its
-//! surface-area-heuristic builder [`TradeOffBvhConstructor`], the Morton-code builder
-//! [`BvhBuilderLocallyOrderedClustering`], and the hit record [`RayHitInfo`].
+//! Double-precision TinyBVH adapters for mesh vertices and test geometry.
+//! [`build_bounds`] exposes the underlying hierarchy. [`BvhTree`] and [`BvhNode`]
+//! present it in the two formats consumed by existing callers.
 //!
 //! Design: a hit holds a bounding box when the ray fills it and the tree's item once the tree
 //! takes the hit over, so [`RayHitInfo`] is generic over what it carries —
@@ -17,7 +16,9 @@ mod bvh_tree;
 pub mod morton_codes;
 mod trade_off_bvh_constructor;
 
-pub use bvh_builder_locally_ordered_clustering::{BvhBuilderLocallyOrderedClustering, BvhNode};
+pub use bvh_builder_locally_ordered_clustering::{
+    build_bounds, BvhBuilderLocallyOrderedClustering, BvhNode,
+};
 pub use bvh_tree::BvhTree;
 pub use trade_off_bvh_constructor::{SortingAccelerator, TradeOffBvhConstructor};
 
@@ -76,8 +77,7 @@ impl<H> Default for RayHitInfo<H> {
     }
 }
 
-/// An item and its bounds as a tree holds them. `center` is the bounds' center, which the
-/// builder sorts by to split the items spatially.
+/// An item and its bounds as a tree holds them. `center` is the bounds' center.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BvhTreeItemData<T> {
     pub aabb: AxisAlignedBoundingBox,

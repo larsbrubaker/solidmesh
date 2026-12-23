@@ -1,11 +1,9 @@
 //! The no-crossing promise of a returned surface: how many pairs of triangles sharing no vertex
 //! actually pass through each other.
 //!
-//! Pairs are found by self-joining a bounding-volume hierarchy over the triangles' boxes, split at
-//! the median so its size is two nodes per triangle however uneven the triangle sizes are; a
-//! uniform grid sized by the mean triangle would instead fill a number of cells that grows with
-//! the cube of the largest triangle's size over the mean. The join carries only an explicit stack
-//! of node pairs and polls the cancel flag as it goes.
+//! TinyBVH builds the double-precision hierarchy over the triangle boxes. Its
+//! self-join carries an explicit stack of node pairs and polls the cancel flag
+//! as it goes. Limiting leaf size bounds the work between cancel polls.
 //!
 //! Each test decides on exact signs: `manifold_rust`'s filtered orientation predicates evaluate
 //! the determinant in floating point and fall back to exact arithmetic when rounding could change
@@ -19,11 +17,13 @@ use manifold_rust::linalg::{Vec2, Vec3};
 use manifold_rust::robust::exact::filtered::{orient2d, orient3d};
 use manifold_rust::robust::exact::Sign;
 
+use tinybvh_rust::double::{Bvh, Node};
+
 use super::engine::{Engine, P};
 use super::{AnalysisRemeshError, AnalysisSurface};
 
 /// Triangles in a leaf of the hierarchy: below this, a leaf's pairs cost less than more nodes.
-const LEAF_TRIANGLES: usize = 8;
+const LEAF_TRIANGLES: u64 = 8;
 /// Node pairs visited between cancel polls.
 const CANCEL_STRIDE: usize = 4096;
 
@@ -119,86 +119,13 @@ fn fan_pair_crosses(a: &[P; 3], shared_a: usize, b: &[P; 3], shared_b: usize) ->
     segment_hits(p, q, b[0], b[1], b[2]) || segment_hits(r, s, a[0], a[1], a[2])
 }
 
-fn boxes_overlap(a: &(P, P), b: &(P, P)) -> bool {
-    (0..3).all(|k| a.0[k] <= b.1[k] && b.0[k] <= a.1[k])
+fn boxes_overlap([lo, hi]: &[P; 2], [other_lo, other_hi]: &[P; 2]) -> bool {
+    (0..3).all(|k| lo[k] <= other_hi[k] && other_lo[k] <= hi[k])
 }
 
-struct Node {
-    bounds: (P, P),
-    /// Children, for an inner node; `None` marks a leaf.
-    children: Option<[u32; 2]>,
-    /// The triangles of a leaf: a range of `order`.
-    start: u32,
-    count: u32,
-}
-
-/// A median-split hierarchy over triangle boxes. Sizes are fixed by the triangle count alone.
-struct Hierarchy {
-    nodes: Vec<Node>,
-    order: Vec<u32>,
-}
-
-impl Hierarchy {
-    fn build(boxes: &[(P, P)]) -> Self {
-        let mut hierarchy = Self {
-            nodes: Vec::with_capacity(boxes.len() * 2),
-            order: (0..boxes.len() as u32).collect(),
-        };
-        hierarchy.split(boxes, 0, boxes.len());
-        hierarchy
-    }
-
-    fn range_bounds(&self, boxes: &[(P, P)], start: usize, end: usize) -> (P, P) {
-        let mut bounds = boxes[self.order[start] as usize];
-        for &t in &self.order[start + 1..end] {
-            for k in 0..3 {
-                bounds.0[k] = bounds.0[k].min(boxes[t as usize].0[k]);
-                bounds.1[k] = bounds.1[k].max(boxes[t as usize].1[k]);
-            }
-        }
-        bounds
-    }
-
-    fn split(&mut self, boxes: &[(P, P)], start: usize, end: usize) -> u32 {
-        let index = self.nodes.len() as u32;
-        let bounds = self.range_bounds(boxes, start, end);
-        self.nodes.push(Node {
-            bounds,
-            children: None,
-            start: start as u32,
-            count: (end - start) as u32,
-        });
-        if end - start <= LEAF_TRIANGLES {
-            return index;
-        }
-        let extents = [
-            bounds.1[0] - bounds.0[0],
-            bounds.1[1] - bounds.0[1],
-            bounds.1[2] - bounds.0[2],
-        ];
-        let axis = if extents[0] >= extents[1] && extents[0] >= extents[2] {
-            0
-        } else if extents[1] >= extents[2] {
-            1
-        } else {
-            2
-        };
-        let middle = (start + end) / 2;
-        // Box centres, tie-broken by triangle id, so the split is the same every run.
-        self.order[start..end].select_nth_unstable_by(middle - start, |&x, &y| {
-            let centre = |t: u32| boxes[t as usize].0[axis] + boxes[t as usize].1[axis];
-            centre(x).total_cmp(&centre(y)).then(x.cmp(&y))
-        });
-        let left = self.split(boxes, start, middle);
-        let right = self.split(boxes, middle, end);
-        self.nodes[index as usize].children = Some([left, right]);
-        index
-    }
-
-    fn leaf(&self, node: u32) -> &[u32] {
-        let n = &self.nodes[node as usize];
-        &self.order[n.start as usize..(n.start + n.count) as usize]
-    }
+fn children(node: &Node) -> Option<[usize; 2]> {
+    let first = node.left_first as usize;
+    (!node.is_leaf()).then_some([first, first + 1])
 }
 
 /// How many triangle pairs sharing no vertex cross.
@@ -214,7 +141,7 @@ pub(super) fn crossing_pairs(
     if corners.is_empty() {
         return Ok(0);
     }
-    let boxes: Vec<(P, P)> = corners
+    let boxes: Vec<[P; 2]> = corners
         .iter()
         .map(|t| {
             let (mut lo, mut hi) = (t[0], t[0]);
@@ -224,12 +151,24 @@ pub(super) fn crossing_pairs(
                     hi[k] = hi[k].max(p[k]);
                 }
             }
-            (lo, hi)
+            [lo, hi]
         })
         .collect();
-    let hierarchy = Hierarchy::build(&boxes);
+    let mut hierarchy = Bvh::build_aabb(&boxes);
+    if hierarchy
+        .nodes()
+        .iter()
+        .any(|n| n.tri_count > LEAF_TRIANGLES)
+    {
+        hierarchy.fit_leaves(LEAF_TRIANGLES);
+    }
+    let nodes = hierarchy.nodes();
+    let leaf = |node: &Node| {
+        let first = node.left_first as usize;
+        &hierarchy.primitive_indices()[first..first + node.tri_count as usize]
+    };
 
-    let test_pair = |a: u32, b: u32| -> bool {
+    let test_pair = |a: u64, b: u64| -> bool {
         let (ta, tb) = (a as usize, b as usize);
         if !boxes_overlap(&boxes[ta], &boxes[tb]) {
             return false;
@@ -249,25 +188,19 @@ pub(super) fn crossing_pairs(
 
     let mut pairs = 0;
     let mut visited = 0;
-    let mut stack = vec![(0_u32, 0_u32)];
+    let mut stack = vec![(0usize, 0usize)];
     while let Some((a, b)) = stack.pop() {
         visited += 1;
         if visited % CANCEL_STRIDE == 0 {
             engine.check_cancel()?;
         }
-        if !boxes_overlap(
-            &hierarchy.nodes[a as usize].bounds,
-            &hierarchy.nodes[b as usize].bounds,
-        ) {
+        let (na, nb) = (&nodes[a], &nodes[b]);
+        if !boxes_overlap(&[na.min, na.max], &[nb.min, nb.max]) {
             continue;
         }
-        let (a_children, b_children) = (
-            hierarchy.nodes[a as usize].children,
-            hierarchy.nodes[b as usize].children,
-        );
-        match (a_children, b_children) {
+        match (children(na), children(nb)) {
             (None, None) => {
-                let (la, lb) = (hierarchy.leaf(a), hierarchy.leaf(b));
+                let (la, lb) = (leaf(na), leaf(nb));
                 if a == b {
                     for (i, &x) in la.iter().enumerate() {
                         for &y in &la[i + 1..] {
@@ -301,11 +234,11 @@ pub(super) fn crossing_pairs(
             }
             (Some([al, ar]), Some([bl, br])) => {
                 // Descend the larger box so the pairs shrink evenly.
-                let span = |n: u32| {
-                    let (lo, hi) = hierarchy.nodes[n as usize].bounds;
+                let span = |n: &Node| {
+                    let (lo, hi) = (n.min, n.max);
                     (hi[0] - lo[0]) + (hi[1] - lo[1]) + (hi[2] - lo[2])
                 };
-                if span(a) >= span(b) {
+                if span(na) >= span(nb) {
                     stack.push((al, b));
                     stack.push((ar, b));
                 } else {

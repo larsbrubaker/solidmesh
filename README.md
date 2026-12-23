@@ -40,6 +40,13 @@ on), which may change in any release.
 
 The folders keep the names MatterCAD has always used, so the history follows the files.
 
+The development branch uses [TinyBVH Rust](https://github.com/larsbrubaker/tinybvh-rust)
+for spatial hierarchies. Scene and remeshing trees use double precision. The geometry
+queries in `g3` use compact, outward-rounded float boxes with double-precision
+triangle tests to stay within the mesh reducer’s memory budget. Both math and mesh
+pin the same Git revision until the crate is published. Existing scene and mesh queries keep their public types.
+Tree shape, primitive order and the selected face on an exact tie may change.
+
 ## Using it
 
 `solidmesh` is the one dependency:

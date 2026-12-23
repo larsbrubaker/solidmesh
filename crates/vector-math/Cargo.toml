@@ -24,6 +24,8 @@ name = "solidmesh_math"
 path = "src/lib.rs"
 
 [dependencies]
+# Pin the pure Rust builder until its first crates.io release.
+tinybvh-rust = { git = "https://github.com/larsbrubaker/tinybvh-rust", rev = "5a31b8a8b22359f127dec229c3945a69b0fb82e2" }
 # Pure-Rust transcendental functions (sin, cos, atan2, pow, ...): std's call each platform's own
 # maths library, whose last bits differ between Windows, Linux, macOS and the browser, so the
 # same input would give different output by OS. `libm` is the same everywhere; the

@@ -11,15 +11,15 @@
 use std::collections::HashMap;
 
 use super::dmesh3::DMesh3;
-use super::dmesh_aabb_tree3::{DMeshAABBTree3, BOX_EPS};
+use super::dmesh_aabb_tree3::DMeshAABBTree3;
 use super::vector3d::{add, dot, length, scale, sub, EPSILON};
 
 const FOUR_PI: f64 = 4.0 * std::f64::consts::PI;
 /// "is 2.0 in paper".
 const FWN_BETA: f64 = 2.0;
-/// The fewest triangles a box needs for its far-field cache: "set this to a larger number to ignore
-/// caches if number of triangles is too small".
-const WINDING_CACHE_THRESH: i32 = 1;
+/// Evaluate up to three triangles directly, even when they now occupy
+/// several small leaves. A far-field approximation can lose accuracy there.
+const WINDING_CACHE_THRESH: i32 = 3;
 
 /// g3 `Matrix3d`, as its three rows.
 type Matrix3d = [[f64; 3]; 3];
@@ -193,7 +193,7 @@ fn evaluate_order2_approx(info: &FwnInfo, q: [f64; 3]) -> f64 {
 /// far-field expansion (order 2, accurate enough for the inside/outside test it serves).
 pub(crate) struct FastWinding<'t, 'm> {
     tree: &'t DMeshAABBTree3<'m>,
-    cache: HashMap<i32, FwnInfo>,
+    cache: HashMap<usize, FwnInfo>,
 }
 
 impl<'t, 'm> FastWinding<'t, 'm> {
@@ -204,45 +204,27 @@ impl<'t, 'm> FastWinding<'t, 'm> {
             cache: HashMap::new(),
         };
         let mut root_hash = None;
-        fw.build_cache(
-            tree.root_index,
-            0,
-            WINDING_CACHE_THRESH,
-            &mut root_hash,
-            &tri_cache,
-        );
+        fw.build_cache(0, 0, WINDING_CACHE_THRESH, &mut root_hash, &tri_cache);
         fw
     }
 
     /// Fast approximation of winding number using far-field approximations.
     pub(crate) fn fast_winding_number(&self, p: [f64; 3]) -> f64 {
-        self.branch_fast_winding_num(self.tree.root_index, p)
+        self.branch_fast_winding_num(0, p)
     }
 
     /// Winding number contribution for all triangles below `i_box`.
-    fn branch_fast_winding_num(&self, i_box: i32, p: [f64; 3]) -> f64 {
+    fn branch_fast_winding_num(&self, i_box: usize, p: [f64; 3]) -> f64 {
         let tree = self.tree;
         let mut branch_sum = 0.0;
-        let idx = tree.box_to_index[i_box as usize];
-        if idx < tree.triangles_end {
-            // triange-list case, array is [N t1 t2 ... tN]
-            let idx = idx as usize;
-            let num_tris = tree.index_list[idx] as usize;
-            for i in 1..=num_tris {
-                let ti = tree.index_list[idx + i];
+        if let Some(slots) = tree.leaf(i_box) {
+            for ti in slots {
                 let [a, b, c] = tree.mesh.get_tri_vertices(ti as usize);
                 branch_sum += tri_solid_angle(a, b, c, p) / FOUR_PI;
             }
         } else {
-            // internal node, either 1 or 2 child boxes
-            let idx = idx as usize;
-            let child1 = tree.index_list[idx];
-            if child1 < 0 {
-                branch_sum += self.child_contribution(-child1 - 1, p);
-            } else {
-                let child2 = tree.index_list[idx + 1] - 1;
-                branch_sum += self.child_contribution(child1 - 1, p);
-                branch_sum += self.child_contribution(child2, p);
+            for child in tree.children(i_box) {
+                branch_sum += self.child_contribution(child, p);
             }
         }
         branch_sum
@@ -250,7 +232,7 @@ impl<'t, 'm> FastWinding<'t, 'm> {
 
     /// One child's share: its cached expansion when the point is outside the box and far
     /// enough away, otherwise the exact descent.
-    fn child_contribution(&self, child: i32, p: [f64; 3]) -> f64 {
+    fn child_contribution(&self, child: usize, p: [f64; 3]) -> f64 {
         let contained = self.box_contains(child, p);
         if !contained {
             if let Some(info) = self.usable_cache(child, p) {
@@ -260,26 +242,20 @@ impl<'t, 'm> FastWinding<'t, 'm> {
         self.branch_fast_winding_num(child, p)
     }
 
-    fn usable_cache(&self, i_box: i32, q: [f64; 3]) -> Option<&FwnInfo> {
+    fn usable_cache(&self, i_box: usize, q: [f64; 3]) -> Option<&FwnInfo> {
         let info = self.cache.get(&i_box)?;
         let dist_qp = length(sub(info.center, q));
         (dist_qp > FWN_BETA * info.r).then_some(info)
     }
 
-    /// The box widened by `box_eps` (in float).
-    fn box_contains(&self, i_box: i32, p: [f64; 3]) -> bool {
-        let c = self.tree.box_centers[i_box as usize];
-        let e = self.tree.box_extents[i_box as usize];
-        (0..3).all(|a| {
-            let half = (e[a] + BOX_EPS) as f64;
-            let center = c[a] as f64;
-            center - half <= p[a] && center + half >= p[a]
-        })
+    fn box_contains(&self, i_box: usize, p: [f64; 3]) -> bool {
+        let b = self.tree.bounds(i_box);
+        (0..3).all(|a| b.min[a] <= p[a] && b.max[a] >= p[a])
     }
 
     fn build_cache(
         &mut self,
-        i_box: i32,
+        i_box: usize,
         depth: i32,
         tri_count_thresh: i32,
         tri_hash: &mut Option<Vec<i32>>,
@@ -287,28 +263,10 @@ impl<'t, 'm> FastWinding<'t, 'm> {
     ) -> i32 {
         *tri_hash = None;
         let tree = self.tree;
-        let idx = tree.box_to_index[i_box as usize];
-        if idx < tree.triangles_end {
-            // triange-list case, array is [N t1 t2 ... tN]
-            return tree.index_list[idx as usize];
+        if let Some(slots) = tree.leaf(i_box) {
+            return slots.count() as i32;
         }
-
-        // internal node, either 1 or 2 child boxes
-        let idx = idx as usize;
-        let child1 = tree.index_list[idx];
-        if child1 < 0 {
-            // if count in child is large enough, we already built a cache at lower node
-            return self.build_cache(
-                -child1 - 1,
-                depth + 1,
-                tri_count_thresh,
-                tri_hash,
-                tri_cache,
-            );
-        }
-
-        let child1 = child1 - 1;
-        let child2 = tree.index_list[idx + 1] - 1;
+        let [child1, child2] = tree.children(i_box);
 
         // let each child build its own cache if it wants. If so, it will return the
         // list of its child tris
@@ -356,21 +314,13 @@ impl<'t, 'm> FastWinding<'t, 'm> {
         num_tris_1 + num_tris_2
     }
 
-    fn collect_triangles(&self, i_box: i32, triangles: &mut Vec<i32>) {
+    fn collect_triangles(&self, i_box: usize, triangles: &mut Vec<i32>) {
         let tree = self.tree;
-        let idx = tree.box_to_index[i_box as usize];
-        if idx < tree.triangles_end {
-            let idx = idx as usize;
-            let num_tris = tree.index_list[idx] as usize;
-            triangles.extend_from_slice(&tree.index_list[idx + 1..=idx + num_tris]);
+        if let Some(slots) = tree.leaf(i_box) {
+            triangles.extend(slots);
         } else {
-            let idx = idx as usize;
-            let child1 = tree.index_list[idx];
-            if child1 < 0 {
-                self.collect_triangles(-child1 - 1, triangles);
-            } else {
-                self.collect_triangles(child1 - 1, triangles);
-                self.collect_triangles(tree.index_list[idx + 1] - 1, triangles);
+            for child in tree.children(i_box) {
+                self.collect_triangles(child, triangles);
             }
         }
     }

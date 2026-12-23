@@ -1,7 +1,7 @@
 //! The ray tracer's trace path: the [`Traceable`] trait (everything a ray can hit and a BVH
 //! can hold), the hit record [`IntersectInfo`], the shapes MatterCAD picks with
 //! ([`TriangleShape`], [`MinimalTriangle`], [`PlaneShape`]), the containers
-//! ([`BoundingVolumeHierarchy`], [`UnboundCollection`], [`Transform`]), the Morton-code
+//! ([`BoundingVolumeHierarchy`], [`UnboundCollection`], [`Transform`]), the TinyBVH
 //! builder [`BvhBuilderLocallyOrderedClustering`] behind
 //! [`BoundingVolumeHierarchy::create_new_hierarchy`], and the tree walk [`BvhIterator`].
 //!

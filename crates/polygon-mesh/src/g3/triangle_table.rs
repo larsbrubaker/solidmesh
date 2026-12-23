@@ -1,19 +1,19 @@
 //! What the spatial tree (`dmesh_aabb_tree3.rs`) reads of a mesh - its live triangle ids, each
-//! triangle's corners, centroid and bounds - as the trait [`TreeMesh`], and the lightest mesh
+//! triangle's corners - as the trait [`TreeMesh`], and the lightest mesh
 //! that answers it: [`TriangleTable`], a mesh's vertex positions and triangle corner ids with no
 //! edges, edge lists or reference counts. `DMesh3` implements the trait with its own methods, so
-//! every tree over a `DMesh3` is the one it always was; the reducer keeps its copy of the
+//! the tree indexes only live triangles; the reducer keeps its copy of the
 //! original as a `TriangleTable` (`reducer_mesh.rs`), about a fifth of a `DMesh3`'s size, which is
 //! all its distance guard and Maintain Surface projection read. A table can also be taken straight
 //! from a [`Mesh`]'s faces or from segments between its vertices, which is how the face colors
 //! find the surface or edge nearest a face (`face_color_surfaces.rs`).
 //!
 //! A table answers exactly as the `DMesh3` it was taken from: the same ids in the same ascending
-//! order, the same f64 corners, and the centroid and bounds through the same functions
-//! (`dmesh3::tri_centroid`, `dmesh3::tri_bounds`), so a tree built over either gives the same
+//! order, the same f64 corners, and the bounds through the same function
+//! (`dmesh3::tri_bounds`), so a tree built over either gives the same
 //! boxes, the same splits and the same answers to the bit.
 
-use super::dmesh3::{tri_bounds, tri_centroid, AxisAlignedBox3d, DMesh3};
+use super::dmesh3::DMesh3;
 use crate::mesh::Mesh;
 
 /// The mesh a spatial tree is built over and searched in.
@@ -24,14 +24,6 @@ pub(crate) trait TreeMesh {
     fn triangle_indices(&self) -> impl Iterator<Item = i32> + '_;
     /// Triangle `tid`'s three corner positions.
     fn get_tri_vertices(&self, tid: usize) -> [[f64; 3]; 3];
-    /// Triangle `tid`'s centroid.
-    fn get_tri_centroid(&self, tid: usize) -> [f64; 3] {
-        tri_centroid(self.get_tri_vertices(tid))
-    }
-    /// Triangle `tid`'s bounding box.
-    fn get_tri_bounds(&self, tid: usize) -> AxisAlignedBox3d {
-        tri_bounds(self.get_tri_vertices(tid))
-    }
 }
 
 impl TreeMesh for DMesh3 {

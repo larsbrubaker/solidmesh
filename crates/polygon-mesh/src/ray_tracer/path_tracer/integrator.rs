@@ -436,7 +436,7 @@ pub(super) fn trace_path(
             let mut met = None;
             // On either face of such a contact, whichever the trace returned.
             let mut at_rest = false;
-            if !scene.see_through_rests().is_empty() {
+            if !scene.see_through_rests().is_empty() || (rests && scene.has_see_through_parts()) {
                 let traced = hit.surface_point()?;
                 at_rest = on_rest_contact(scene, hit.part.index(), &traced);
                 met = met_first(scene, hit.part.index(), &traced, &ray)?;
@@ -491,6 +491,8 @@ pub(super) fn trace_path(
                 };
                 // A line leaving the part onto an opaque surface it rests on lands there.
                 if let Some(next) = onto_rest(scene, hit_part, &point, ray.direction_normal)? {
+                    // If the support is also absent, resume beyond both faces.
+                    ray = continued_ray(&next.point, ray.direction_normal);
                     across = Some(next);
                     continue;
                 }

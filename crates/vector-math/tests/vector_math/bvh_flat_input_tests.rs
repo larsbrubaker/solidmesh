@@ -65,8 +65,7 @@ fn boxes_at_one_center_get_a_shallow_tree() {
 
 #[test]
 fn boxes_with_extent_on_every_axis_keep_their_exact_tree() {
-    // Pinned from the builder as it was before flat input was fixed: nothing but a degenerate
-    // input may change a tree.
+    // Pin TinyBVH's sibling-pair order as exposed by the flat adapter.
     let boxes: Vec<AxisAlignedBoundingBox> = (0..3000)
         .map(|i| {
             let t = f64::from(i) * 0.137;
@@ -84,4 +83,4 @@ fn boxes_with_extent_on_every_axis_keep_their_exact_tree() {
     assert_eq!(hash, PINNED_TREE, "the tree over ordinary boxes changed");
 }
 
-const PINNED_TREE: u64 = 4968738463416079177;
+const PINNED_TREE: u64 = 10096198472368593641;

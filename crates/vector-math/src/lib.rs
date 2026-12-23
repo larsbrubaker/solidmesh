@@ -35,9 +35,9 @@
 //! quaternion transforms (`vector_transforms`), `std::hash::Hash` for the value types
 //! (`float_hash`) and their serde JSON in the shape saved files hold (`serde_impls` plus
 //! derives). `WorldView` (camera and projection), `TrackBallController`, `easing`, the BVH
-//! (`bvh`: `BvhTree`, its two builders, Morton codes, `RayHitInfo`, with
+//! (`bvh`: `BvhTree`, its TinyBVH adapters, Morton codes, `RayHitInfo`, with
 //! `Ray::get_closest_intersection`), the `parallel` loop wrapper (sequential on every host,
-//! since wasm32 has no threads) and the fixed-order introsort (`fixed_tie_sort`) the builders need so
+//! since wasm32 has no threads) and the fixed-order introsort (`fixed_tie_sort`) for mesh operations where
 //! ties always land in the same place. `seeded_random` is the seeded generator shared by the
 //! crates above that must draw the same numbers for the same seed. There is no smallest
 //! enclosing circle here: the known implementation is LGPL-3 (Project Nayuki).

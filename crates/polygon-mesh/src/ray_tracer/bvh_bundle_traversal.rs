@@ -158,7 +158,7 @@ impl BoundingVolumeHierarchy {
         bounds: &PacketBounds,
         since_pruned: u32,
     ) -> Result<(), RayTracerError> {
-        let Some(first) = bundle.find_first(&self.aabb, &work[start..end], bounds) else {
+        let Some(first) = bundle.find_first(&self.trace_bounds(), &work[start..end], bounds) else {
             return Ok(());
         };
         let frame = work.len();
@@ -262,7 +262,7 @@ impl BoundingVolumeHierarchy {
         for position in start + 1..end {
             let index = work[position];
             bundle.stats_mut().gate_tests += 1;
-            if bundle.ray_hits_box(index, &self.aabb) {
+            if bundle.ray_hits_box(index, &self.trace_bounds()) {
                 work.push(index);
             }
         }

@@ -1,20 +1,14 @@
-//! The surface-area-heuristic builder:
-//! sorts the items on each axis by `center`, sweeps every split point, and keeps the cheapest
-//! split; groups larger than `do_simple_sort_size` split at the median on a rotating axis.
-//!
-//! A plain item costs one box test; [`TradeOffBvhConstructor::create_new_hierarchy`] is the
-//! path for plain items and [`TradeOffBvhConstructor::create_new_hierarchy_intersectable`] the
-//! one for [`Intersectable`] items, which report their own cost. The items are taken by value,
-//! so the caller's list is never reordered. Sorting uses a fixed introsort
-//! ([`crate::fixed_tie_sort`]) so tied centers always end up in the same place and the tree's shape is
-//! the same on every platform. `do_simple_sort_size` applies at every level of the tree.
+//! Convert TinyBVH's double-precision SAH hierarchy to the owned item tree.
+//! TinyBVH has one intersection cost per build, so heterogeneous items use
+//! their arithmetic mean. The caller's size threshold limits leaf merging.
+//! A recursion limit truncates the view without reordering the primitives.
 
 use super::{BvhTree, BvhTreeItemData, Intersectable};
-use crate::fixed_tie_sort::introspective_sort;
-use crate::{AxisAlignedBoundingBox, Vector3};
-use std::cmp::Ordering;
+use crate::AxisAlignedBoundingBox;
+use tinybvh_rust::double::{BoundsBvh, Bvh};
+use tinybvh_rust::{BuildSettings, SahCosts};
 
-/// Rotates the axis used for groups too large for the full sweep.
+/// Rotates the traversal axis for large groups whose child centers coincide.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SortingAccelerator {
     pub next_axis_for_big_groups: usize,
@@ -46,7 +40,7 @@ pub struct TradeOffBvhConstructor;
 impl TradeOffBvhConstructor {
     /// The default `max_recursion`: no depth limit.
     pub const DEFAULT_MAX_RECURSION: i32 = i32::MAX;
-    /// The default `do_simple_sort_size`: larger groups split at the median instead of sweeping.
+    /// The default `do_simple_sort_size`: maximum size of a merged leaf.
     pub const DEFAULT_DO_SIMPLE_SORT_SIZE: usize = 5000;
 
     /// Builds a tree over items that each cost one bounds test; `None` for no items. Usual
@@ -92,179 +86,96 @@ impl TradeOffBvhConstructor {
     }
 }
 
-/// Sorts by `center[axis]`, equal when neither is greater (so NaN ties with everything).
-fn sort_on_axis<T>(items: &mut [BvhTreeItemData<T>], which_axis: usize) {
-    let which_axis = which_axis % 3;
-    introspective_sort(items, &mut |a, b| {
-        let axis_center_a = a.center[which_axis];
-        let axis_center_b = b.center[which_axis];
-        if axis_center_a > axis_center_b {
-            Ordering::Greater
-        } else if axis_center_a < axis_center_b {
-            Ordering::Less
-        } else {
-            Ordering::Equal
-        }
-    });
-}
-
 fn build<T>(
-    mut items_to_add: Vec<BvhTreeItemData<T>>,
+    items: Vec<BvhTreeItemData<T>>,
     max_recursion: i32,
     recursion_depth: i32,
     accelerator: &mut SortingAccelerator,
-    do_simple_sort_size: usize,
+    leaf_limit: usize,
     item_cost: &dyn Fn(&T) -> f64,
 ) -> Option<BvhTree<T>> {
-    let num_items = items_to_add.len();
-
-    if num_items == 0 {
+    if items.is_empty() {
         return None;
     }
-
-    if num_items == 1 {
-        return Some(BvhTree::from_items(items_to_add));
+    if items.len() == 1 || recursion_depth >= max_recursion {
+        return Some(BvhTree::from_items(items));
     }
-
-    let mut best_axis: Option<usize> = None;
-    let mut best_index_to_split_on = 0;
-
-    if recursion_depth < max_recursion {
-        if num_items > do_simple_sort_size {
-            best_axis = Some(accelerator.next_axis());
-            // The split keeps items 0..=index on the left, so index n/2 - 1 halves the group
-            // and leaves both sides non-empty (n/2 would put both of two items on the left
-            // and recurse on the same group forever).
-            best_index_to_split_on = num_items / 2 - 1;
-        } else {
-            let mut total_intersect_cost = 0.0;
-            for item in &items_to_add {
-                total_intersect_cost += item_cost(&item.item);
-            }
-
-            // get the bounding box of all the items we are going to consider.
-            let mut overall_box = items_to_add[0].aabb;
-            for item in &items_to_add[1..] {
-                overall_box = overall_box + item.aabb;
-            }
-
-            let area_of_total_bounds = overall_box.get_surface_area();
-
-            let mut best_cost = total_intersect_cost;
-
-            let mut total_deviation_on_axis = Vector3::ZERO;
-            let mut surface_arrea_of_item = vec![0.0; num_items - 1];
-            let mut right_bounds_at_item = vec![0.0; num_items - 1];
-
-            for axis in 0..3 {
-                let mut intersect_cost_on_left = 0.0;
-
-                sort_on_axis(&mut items_to_add, axis);
-
-                // Get all left bounds
-                let mut current_left_bounds = items_to_add[0].aabb;
-                surface_arrea_of_item[0] = current_left_bounds.get_surface_area();
-                for item_index in 1..num_items - 1 {
-                    current_left_bounds = current_left_bounds + items_to_add[item_index].aabb;
-                    surface_arrea_of_item[item_index] = current_left_bounds.get_surface_area();
-
-                    total_deviation_on_axis[axis] += (items_to_add[item_index].center[axis]
-                        - items_to_add[item_index - 1].center[axis])
-                        .abs();
-                }
-
-                // Get all right bounds
-                if num_items > 1 {
-                    let mut current_right_bounds = items_to_add[num_items - 1].aabb;
-                    right_bounds_at_item[num_items - 2] = current_right_bounds.get_surface_area();
-                    let mut item_index = num_items - 1;
-                    while item_index > 1 {
-                        current_right_bounds =
-                            current_right_bounds + items_to_add[item_index - 1].aabb;
-                        right_bounds_at_item[item_index - 2] =
-                            current_right_bounds.get_surface_area();
-                        item_index -= 1;
-                    }
-                }
-
-                // Sweep from left
-                for item_index in 0..num_items - 1 {
-                    // Evaluate Surface Cost Equation
-                    // the cost of the two children AABB tests
-                    let cost_of_two_aabb = 2.0 * AxisAlignedBoundingBox::get_intersect_cost();
-
-                    // do the left cost
-                    intersect_cost_on_left += item_cost(&items_to_add[item_index].item);
-                    let left_cost = (surface_arrea_of_item[item_index] / area_of_total_bounds)
-                        * intersect_cost_on_left;
-
-                    // do the right cost
-                    let intersect_cost_on_right = total_intersect_cost - intersect_cost_on_left;
-                    let right_cost = (right_bounds_at_item[item_index] / area_of_total_bounds)
-                        * intersect_cost_on_right;
-
-                    let this_cost = cost_of_two_aabb + left_cost + right_cost;
-
-                    // if it is less within some tiny error
-                    if this_cost < best_cost + 0.000000001 {
-                        if this_cost > best_cost - 0.000000001 {
-                            // they are the same within the error
-                            // we have changed axis since last best and we need to decide if this
-                            // is better than the last axis best
-                            if axis > 0
-                                && best_axis != Some(axis)
-                                && total_deviation_on_axis[axis] > total_deviation_on_axis[axis - 1]
-                            {
-                                // this new axis is better and we'll switch to it. Otherwise
-                                // don't switch.
-                                best_cost = this_cost;
-                                best_index_to_split_on = item_index;
-                                best_axis = Some(axis);
-                            }
-                        } else {
-                            // this is just better
-                            best_cost = this_cost;
-                            best_index_to_split_on = item_index;
-                            best_axis = Some(axis);
-                        }
-                    }
-                }
-            }
-        }
+    let boxes: Vec<_> = items
+        .iter()
+        .map(|item| [item.aabb.min_xyz.to_array(), item.aabb.max_xyz.to_array()])
+        .collect();
+    let cost = items
+        .iter()
+        .map(|entry| item_cost(&entry.item))
+        .sum::<f64>()
+        / items.len() as f64;
+    let leaf_limit = leaf_limit.max(1);
+    let force = items.len() > leaf_limit;
+    let mut tree = Bvh::build_aabb_configured(
+        &boxes,
+        BuildSettings {
+            costs: SahCosts {
+                traversal: 2.0,
+                intersection: cost as f32,
+            },
+            keep_splitting: force,
+            ..Default::default()
+        },
+    );
+    if force && leaf_limit > 1 {
+        tree.merge_leaves(leaf_limit as u64);
     }
+    let mut items: Vec<_> = items.into_iter().map(Some).collect();
+    Some(adapt(
+        &tree,
+        0,
+        &mut items,
+        max_recursion.abs_diff(recursion_depth),
+        accelerator,
+    ))
+}
 
-    match best_axis {
-        // No better partition found
-        None => Some(BvhTree::from_items(items_to_add)),
-        Some(best_axis) => {
-            sort_on_axis(&mut items_to_add, best_axis);
-            let right_items = items_to_add.split_off(best_index_to_split_on + 1);
-            let left_items = items_to_add;
-            let left_group = build(
-                left_items,
-                max_recursion,
-                recursion_depth + 1,
-                accelerator,
-                do_simple_sort_size,
-                item_cost,
-            );
-            let right_group = build(
-                right_items,
-                max_recursion,
-                recursion_depth + 1,
-                accelerator,
-                do_simple_sort_size,
-                item_cost,
-            );
-            match (left_group, right_group) {
-                (Some(left_group), Some(right_group)) => {
-                    Some(BvhTree::from_nodes(left_group, right_group, best_axis))
-                }
-                // The split index is at most n - 2, so neither side is empty; should one ever
-                // be, the other side holds every item and is the tree.
-                (Some(group), None) | (None, Some(group)) => Some(group),
-                (None, None) => None,
-            }
-        }
+// BuildAABB and MergeLeaves keep each subtree in a contiguous primitive span.
+// At a depth limit, find its endpoints without allocating child views.
+fn span(tree: &BoundsBvh, index: usize) -> std::ops::Range<usize> {
+    let mut first = tree.nodes()[index];
+    let mut last = first;
+    while !first.is_leaf() {
+        first = tree.nodes()[first.left_first as usize];
     }
+    while !last.is_leaf() {
+        last = tree.nodes()[last.left_first as usize + 1];
+    }
+    first.left_first as usize..(last.left_first + last.tri_count) as usize
+}
+
+fn adapt<T>(
+    tree: &BoundsBvh,
+    index: usize,
+    items: &mut [Option<BvhTreeItemData<T>>],
+    remaining: u32,
+    accelerator: &mut SortingAccelerator,
+) -> BvhTree<T> {
+    let node = tree.nodes()[index];
+    if node.is_leaf() || remaining == 0 {
+        return BvhTree::from_items(tree.primitive_indices()[span(tree, index)].iter().map(
+            |&id| {
+                items[id as usize]
+                    .take()
+                    .expect("each TinyBVH box occurs exactly once")
+            },
+        ));
+    }
+    let child = node.left_first as usize;
+    let a = adapt(tree, child, items, remaining - 1, accelerator);
+    let b = adapt(tree, child + 1, items, remaining - 1, accelerator);
+    // TinyBVH stores child indices without a traversal axis. Use the greatest
+    // separation of their centers, rotating the hint for tied centers.
+    let delta = (b.aabb().center() - a.aabb().center()).abs();
+    let axis = if delta.x == 0.0 && delta.y == 0.0 && delta.z == 0.0 {
+        accelerator.next_axis()
+    } else {
+        AxisAlignedBoundingBox::new(crate::Vector3::ZERO, delta).get_largest_axis()
+    };
+    BvhTree::from_nodes(a, b, axis)
 }

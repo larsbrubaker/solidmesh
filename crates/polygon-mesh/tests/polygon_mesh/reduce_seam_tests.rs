@@ -138,6 +138,19 @@ fn reduce_of_a_bare_open_part_gives_the_same_mesh_as_before() {
             &reduced,
             &format!("bare plate maintain_surface {maintain}, target {target}"),
         );
+        if maintain && target == count / 2 {
+            // The edge at x=0.5 between rows 34 and 35 has two nearest
+            // triangles. TinyBVH visits the one projecting the exact midpoint
+            // first. Its z is halfway between adjacent floats, so the final
+            // f32 coordinate must round to the one with an even low bit.
+            let bottom = bare.vertices[34 * 41 + 2];
+            let top = bare.vertices[35 * 41 + 2];
+            let midpoint = (f64::from(bottom.z) + f64::from(top.z)) * 0.5;
+            let z = midpoint as f32;
+            assert_eq!(midpoint, (f64::from(z) + f64::from(z.next_up())) * 0.5);
+            assert_eq!(z.to_bits() & 1, 0);
+            assert_eq!(position(&reduced, 728), [0.5, 8.625, f64::from(z)]);
+        }
         geometry_hash(&reduced)
     })
     .collect();
@@ -146,7 +159,7 @@ fn reduce_of_a_bare_open_part_gives_the_same_mesh_as_before() {
         vec![
             0xa0ad_73f6_13bd_1148,
             0x91a2_ff16_2691_c4b2,
-            0x8d02_d944_bec3_8682,
+            0x6806_7743_632f_3339,
             0x4aad_f91f_1159_5619,
         ]
     );

@@ -602,6 +602,7 @@ dependencies = [
  "libm",
  "serde",
  "serde_json",
+ "tinybvh-rust",
  "web-time",
 ]
 
@@ -616,6 +617,7 @@ dependencies = [
  "solidmesh-clipper",
  "solidmesh-math",
  "tess2-rust",
+ "tinybvh-rust",
 ]
 
 [[package]]
@@ -669,6 +671,11 @@ dependencies = [
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "tinybvh-rust"
+version = "0.1.0"
+source = "git+https://github.com/larsbrubaker/tinybvh-rust?rev=5a31b8a8b22359f127dec229c3945a69b0fb82e2#5a31b8a8b22359f127dec229c3945a69b0fb82e2"
 
 [[package]]
 name = "typenum"
@@ -822,3 +829,27 @@ dependencies = [
  "log",
  "simd-adler32",
 ]
+
+[[patch.unused]]
+name = "agg-gui"
+version = "0.9.0"
+
+[[patch.unused]]
+name = "agg-gui-shell"
+version = "0.11.0"
+
+[[patch.unused]]
+name = "agg-gui-wgpu"
+version = "0.11.0"
+
+[[patch.unused]]
+name = "agg-rust"
+version = "2.0.0"
+
+[[patch.unused]]
+name = "ni-installer"
+version = "0.2.0"
+
+[[patch.unused]]
+name = "ni-payload"
+version = "0.1.0"

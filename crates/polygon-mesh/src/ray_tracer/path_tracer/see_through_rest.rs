@@ -52,12 +52,15 @@
 //! routes differ at a see-through glass face on the floor that another glass part's face also
 //! covers: glass reaching up to the floor's plane from below with glass on top.
 //!
-//! **Limits.** A see-through part resting on glass or on another see-through part is traced as
-//! any two faces are. A line meeting the surface inside the part's footprint within rounding of
-//! the footprint's edge is taken as having crossed the part's face there.
+//! Where both a glass part and its non-glass support are partly present, the glass rest
+//! table supplies the same contact. Each side then gets its own presence decision when met.
+//! Otherwise, two partly present parts are traced as any two faces are.
+//! A line meeting the surface inside the part's footprint within rounding of the footprint's
+//! edge is taken as having crossed the part's face there.
 
 use solidmesh_math::{Ray, Vector3};
 
+use super::glass_contacts::ContactFace;
 use super::glass_rest::{resting_vertex, Across, Partner, PathVertexAt};
 use super::render_scene::RenderScene;
 use super::see_through::{continued_ray, AtHit, StraightLine};
@@ -106,7 +109,17 @@ impl RenderScene {
             let (part, point, across) = match verdict {
                 AtHit::Ended => return Ok(None),
                 AtHit::PassesThrough => match onto_rest(self, part, &point, direction)? {
-                    Some(next) => (next.part, next.point, Some(next.partner.part)),
+                    Some(next) => match line.at_hit_with(self, next.part, |_| {
+                        decided.push(next.part);
+                        !absent.contains(&next.part)
+                    }) {
+                        AtHit::Stops => (next.part, next.point, Some(next.partner.part)),
+                        AtHit::Ended => return Ok(None),
+                        AtHit::PassesThrough => {
+                            ray = continued_ray(&next.point, direction);
+                            continue;
+                        }
+                    },
                     None => {
                         ray = continued_ray(&point, direction);
                         continue;
@@ -132,6 +145,26 @@ impl RenderScene {
     }
 }
 
+// A BVH tie can return the support before the exiting glass. Both contacts
+// need the same ordering rule, even if neither part is guaranteed present.
+fn rest_contact(
+    scene: &RenderScene,
+    part: usize,
+    face: usize,
+    position: Vector3,
+) -> Option<&ContactFace> {
+    scene
+        .see_through_rests()
+        .covering(part, face, position)
+        .or_else(|| {
+            if scene.part_opacity(part)? >= 1.0 {
+                return None;
+            }
+            let other = scene.glass_rests().covering(part, face, position)?;
+            (scene.part_opacity(other.part)? < 1.0).then_some(other)
+        })
+}
+
 /// The part and point `ray` meets first at its traced hit at `point` on a face of the scene,
 /// when that is not the hit: where the hit is on the front of a face of a see-through rest
 /// contact and the ray started beyond the other face, that face at the same point (see the
@@ -142,14 +175,13 @@ pub(super) fn met_first(
     point: &SurfacePoint,
     ray: &Ray,
 ) -> Result<Option<(usize, SurfacePoint)>, RayTracerError> {
-    let rests = scene.see_through_rests();
-    if rests.is_empty() || ray.direction_normal.dot(point.geometric_normal) >= 0.0 {
+    if ray.direction_normal.dot(point.geometric_normal) >= 0.0 {
         return Ok(None);
     }
     let Ok(face) = usize::try_from(point.face_index) else {
         return Ok(None);
     };
-    let Some(contact) = rests.covering(part, face, point.position) else {
+    let Some(contact) = rest_contact(scene, part, face, point.position) else {
         return Ok(None);
     };
     let Some(other) = scene.parts().parts().get(contact.part) else {
@@ -165,12 +197,8 @@ pub(super) fn met_first(
 
 /// Whether `point` on `part` lies on a face of a see-through rest contact, on either side of it.
 pub(super) fn on_rest_contact(scene: &RenderScene, part: usize, point: &SurfacePoint) -> bool {
-    usize::try_from(point.face_index).is_ok_and(|face| {
-        scene
-            .see_through_rests()
-            .covering(part, face, point.position)
-            .is_some()
-    })
+    usize::try_from(point.face_index)
+        .is_ok_and(|face| rest_contact(scene, part, face, point.position).is_some())
 }
 
 /// The vertex a line that found `part` not there reaches, leaving it at `point` along
@@ -182,14 +210,13 @@ pub(super) fn onto_rest(
     point: &SurfacePoint,
     direction: Vector3,
 ) -> Result<Option<Across>, RayTracerError> {
-    let rests = scene.see_through_rests();
-    if rests.is_empty() || direction.dot(point.geometric_normal) <= 0.0 {
+    if direction.dot(point.geometric_normal) <= 0.0 {
         return Ok(None);
     }
     let Ok(face) = usize::try_from(point.face_index) else {
         return Ok(None);
     };
-    let Some(contact) = rests.covering(part, face, point.position) else {
+    let Some(contact) = rest_contact(scene, part, face, point.position) else {
         return Ok(None);
     };
     let Some(surface) = scene.parts().parts().get(contact.part) else {

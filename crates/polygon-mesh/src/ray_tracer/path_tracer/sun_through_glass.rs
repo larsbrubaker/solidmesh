@@ -193,7 +193,16 @@ impl RenderScene {
             match line.at_hit_with(self, part, |_| !absent.contains(&part)) {
                 AtHit::Ended => return Ok(None),
                 AtHit::PassesThrough => match onto_rest(self, part, &point, along)? {
-                    Some(next) => break (next.part, next.point, None, Some(next.partner)),
+                    Some(next) => match line
+                        .at_hit_with(self, next.part, |_| !absent.contains(&next.part))
+                    {
+                        AtHit::Stops => break (next.part, next.point, None, Some(next.partner)),
+                        AtHit::Ended => return Ok(None),
+                        AtHit::PassesThrough => {
+                            ray = continued_ray(&next.point, along);
+                            continue;
+                        }
+                    },
                     None => {
                         ray = continued_ray(&point, along);
                         continue;
@@ -539,13 +548,12 @@ fn through_glass(
                 });
             }
         }
-        // Only a surface the line would pass is asked whether it rests on another.
-        if rests && seam.is_none() {
-            let (_, _, partner) = resting_vertex(scene, hit.part.index(), point, direction)?;
-            if partner.is_some() {
-                return Ok(None);
-            }
-        }
+        // The surface across a glass exit belongs to the next straight line.
+        let partner = if rests && seam.is_none() {
+            resting_vertex(scene, hit.part.index(), point, direction)?.2
+        } else {
+            None
+        };
         if crossed >= MAX_GLASS_CROSSINGS {
             return Ok(None);
         }
@@ -557,6 +565,11 @@ fn through_glass(
         // A crossing is a vertex of the line, as a refraction is of a path: the line after it
         // decides partly there parts afresh.
         line.restart();
+        if let Some(other) = partner {
+            if !matches!(line.at_hit(scene, other.part, random), AtHit::PassesThrough) {
+                return Ok(None);
+            }
+        }
         let origin = match &seam {
             Some(interface) => {
                 if let Some(part) = interface.absent_part_toward(&point, direction) {

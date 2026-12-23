@@ -1,6 +1,6 @@
 // Rust-only checks for the BVH (`solidmesh_math::bvh`), `Ray::get_closest_intersection` and
 // the track ball. The expected values of the `*_pinned_*` tests are recorded
-// output for these 30 boxes; they pin tree shape, search order and hits, so any change to them
+// TinyBVH output for these 30 boxes; they pin tree shape, search order and hits, so any change to them
 // shows up here.
 
 use solidmesh_math::bvh::{
@@ -49,7 +49,7 @@ fn copied(results: Vec<&i32>) -> Vec<i32> {
 #[test]
 fn rust_only_trade_off_tree_has_the_pinned_shape() {
     let tree = test_tree();
-    assert_eq!(tree.count_branches(), 29);
+    assert_eq!(tree.count_branches(), 27);
 
     let mut results = Vec::new();
     tree.search_bounds(
@@ -62,8 +62,8 @@ fn rust_only_trade_off_tree_has_the_pinned_shape() {
     assert_eq!(
         copied(results),
         vec![
-            8, 16, 5, 19, 4, 10, 7, 13, 2, 15, 29, 18, 24, 21, 27, 22, 1, 9, 23, 17, 25, 3, 11, 12,
-            26, 20, 28, 0, 6, 14
+            16, 8, 24, 2, 13, 19, 27, 5, 15, 29, 4, 18, 10, 7, 21, 26, 22, 1, 9, 23, 3, 17, 11, 25,
+            6, 20, 12, 0, 14, 28
         ]
     );
 
@@ -72,7 +72,7 @@ fn rust_only_trade_off_tree_has_the_pinned_shape() {
         &AxisAlignedBoundingBox::new(Vector3::new(2.0, 2.0, 0.0), Vector3::new(5.0, 4.0, 1.0)),
         &mut results,
     );
-    assert_eq!(copied(results), vec![17, 3, 12, 26, 20, 6]);
+    assert_eq!(copied(results), vec![26, 3, 17, 6, 20, 12]);
 }
 
 #[test]
@@ -111,10 +111,10 @@ fn rust_only_locally_ordered_clustering_builds_the_pinned_tree() {
         .collect();
     assert_eq!(
         described.join(";"),
-        "1,40;2,23;3,16;4,9;5,8;6,7;0,0;6,6;12,12;10,13;11,12;14,14;20,20;14,15;11,11;26,26;\
-         17,22;18,21;19,20;21,21;27,27;18,18;5,5;24,33;25,30;26,27;3,3;28,29;9,9;15,15;31,32;\
-         17,17;23,23;34,35;24,24;36,37;29,29;38,39;2,2;8,8;41,52;42,47;43,44;28,28;45,46;25,25;\
-         4,4;48,51;49,50;7,7;13,13;19,19;53,56;54,55;22,22;1,1;57,58;10,10;16,16"
+        "1,2;3,4;29,30;5,6;15,16;7,8;11,12;0,0;9,10;14,14;28,28;13,14;12,12;6,6;20,20;17,18;\
+         23,24;19,20;21,22;11,11;25,25;3,3;17,17;25,26;27,28;9,9;23,23;22,22;1,1;31,32;45,46;\
+         33,34;37,38;26,26;35,36;7,7;21,21;39,40;43,44;18,18;41,42;4,4;10,10;15,15;29,29;47,48;\
+         53,54;49,50;51,52;27,27;5,5;13,13;19,19;55,56;57,58;24,24;2,2;16,16;8,8"
     );
     // Building the tree leaves the caller's boxes as they were: changing an input as a side
     // effect of building a tree would surprise the caller.

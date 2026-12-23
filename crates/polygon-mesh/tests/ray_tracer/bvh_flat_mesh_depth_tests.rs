@@ -82,8 +82,7 @@ fn depth_and_leaves(root: &dyn Traceable) -> (usize, usize) {
     (deepest, leaves)
 }
 
-/// A well-shaped tree: the 63 bits of a code are at most 63 levels of splits, and halving tied
-/// runs adds one level per doubling of the faces.
+/// Keep the historical stack budget for the public traceable tree.
 fn assert_shallow(mesh: &Mesh, what: &str) {
     let tree = tree_of(mesh);
     let (depth, leaves) = depth_and_leaves(tree.as_ref());
@@ -167,7 +166,7 @@ fn a_ray_finds_the_face_a_flat_grid_really_has_there() {
 
 #[test]
 fn a_flat_grids_tree_splits_by_position_however_its_faces_are_ordered() {
-    // The codes must really separate a flat mesh's faces: a tree cut only by count would split a
+    // The splits must really separate a flat mesh's faces: a tree cut only by count would split a
     // shuffled grid into two halves that each cover the whole plate, and every ray would visit
     // nearly every leaf. Spatial halves barely overlap.
     let mut grid = welded_grid(150, 1.0, in_xy);
@@ -228,16 +227,133 @@ fn bumpy_grid(n: i32) -> Mesh {
     })
 }
 
-#[test]
-fn a_mesh_with_extent_on_every_axis_keeps_its_exact_tree() {
-    // Pinned from the builder as it was before flat meshes were fixed: picking results and
-    // saved scenes depend on the tree, so nothing but a degenerate input may change it.
-    assert_eq!(
-        fingerprint(tree_of(&bumpy_grid(40)).as_ref()),
-        PINNED_OPTIMIZED
+// Compare every child link and face index with a direct TinyBVH build.
+// The fingerprint also makes a future change to the pinned topology visible.
+fn check_tinybvh(mesh: &Mesh) -> u64 {
+    use tinybvh_rust::{double::Bvh, BuildSettings};
+
+    let boxes: Vec<_> = mesh
+        .faces
+        .iter()
+        .map(|face| {
+            let corners = [face.v0, face.v1, face.v2]
+                .map(|id| Vector3::from_vector3_float(mesh.vertices[id as usize]));
+            let bounds = solidmesh_math::AxisAlignedBoundingBox::from_points(&corners);
+            [bounds.min_xyz.to_array(), bounds.max_xyz.to_array()]
+        })
+        .collect();
+    let reference = Bvh::build_aabb_configured(
+        &boxes,
+        BuildSettings {
+            keep_splitting: true,
+            ..Default::default()
+        },
     );
-    assert_eq!(fingerprint(tree_of(&bumpy_grid(90)).as_ref()), PINNED_LARGE);
+    let tree = tree_of(mesh);
+    let mut stack = vec![(tree.as_ref(), 0usize)];
+    while let Some((shape, index)) = stack.pop() {
+        let expected = &reference.nodes()[index];
+        let first = expected.left_first as usize;
+        if expected.is_leaf() {
+            assert_eq!(expected.tri_count, 1);
+            let face = shape
+                .as_any()
+                .downcast_ref::<MinimalTriangle>()
+                .expect("face");
+            assert_eq!(face.face_index as u64, reference.primitive_indices()[first]);
+        } else {
+            let branch = shape
+                .as_any()
+                .downcast_ref::<BoundingVolumeHierarchy>()
+                .expect("branch");
+            stack.push((branch.left().as_ref(), first));
+            stack.push((branch.right().as_ref(), first + 1));
+        }
+    }
+    fingerprint(tree.as_ref())
 }
 
-const PINNED_OPTIMIZED: u64 = 7658561446158612763;
-const PINNED_LARGE: u64 = 15547780621510510827;
+#[test]
+fn a_mesh_with_extent_on_every_axis_keeps_its_exact_tree() {
+    let hashes = [
+        check_tinybvh(&bumpy_grid(40)),
+        check_tinybvh(&bumpy_grid(90)),
+    ];
+    assert_eq!(hashes, [PINNED_SMALL, PINNED_LARGE]);
+}
+
+const PINNED_SMALL: u64 = 16440026763826345347;
+const PINNED_LARGE: u64 = 7469193720303868679;
+
+/// Two equivalent placements of this sphere put the same parallel ray on
+/// opposite sides of a seam by a few double-precision steps. Compare with
+/// every triangle directly, without allowing a box test to discard either.
+#[test]
+fn parallel_edge_candidates_agree_with_an_exhaustive_face_scan() {
+    use crate::surface_hit_support::sphere;
+    use solidmesh_mesh::ray_tracer::RayBundle;
+
+    let mesh = sphere(1.0, Vector3::ZERO, 96, 48);
+    let tree = tree_of(&mesh);
+    let corners: Vec<_> = mesh
+        .faces
+        .iter()
+        .map(|f| [f.v0, f.v1, f.v2].map(|v| mesh.vertices[v as usize]))
+        .collect();
+    let vertex: VertexFunc = Arc::new(move |id, corner| corners[id as usize][corner as usize]);
+    let faces: Vec<_> = (0..mesh.faces.len() as i32)
+        .map(|id| MinimalTriangle::new(vertex.clone(), id))
+        .collect();
+    let rays = [
+        0.0,
+        -7.105427357601002e-15,
+        7.105427357601002e-15,
+        -0.001,
+        0.001,
+    ]
+    .map(|y| {
+        Ray::new(
+            Vector3::new(2.826658805020486, y, 39.900000000000006),
+            Vector3::new(-0.07066647012551215, 0.0, -0.9975000000000002),
+        )
+    });
+    let mut packet = RayBundle::new(rays.to_vec());
+    packet.trace(tree.as_ref()).expect("mesh packet");
+    let mut seam = None;
+    for (ray, packet_hit) in rays.iter().zip(packet.results()) {
+        let mut hits: Vec<_> = faces
+            .iter()
+            .filter_map(|f| {
+                let hit = f.get_closest_intersection(&mut ray.clone())?;
+                Some((hit.distance_to_hit, f.face_index))
+            })
+            .collect();
+        hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let hit = tree
+            .get_closest_intersection(&mut ray.clone())
+            .expect("sphere");
+        let face = hit
+            .closest_hit_as::<MinimalTriangle>()
+            .expect("face")
+            .face_index;
+        let pair = (hit.distance_to_hit, face);
+        assert_eq!(pair.0, hits[0].0);
+        assert!(hits.contains(&pair));
+        let bundled = packet_hit.as_ref().expect("packet hit");
+        assert_eq!(bundled.distance_to_hit, pair.0);
+        assert_eq!(
+            bundled
+                .closest_hit_as::<MinimalTriangle>()
+                .expect("face")
+                .face_index,
+            face
+        );
+        if ray.origin.y.abs() < 1e-14 {
+            assert_eq!(hits.len(), 2);
+            assert_eq!(hits[0].0, hits[1].0);
+            assert_eq!(face, *seam.get_or_insert(face));
+        } else {
+            assert_eq!(hits.len(), 1);
+        }
+    }
+}

@@ -299,7 +299,7 @@ impl Mesh {
         } else {
             None
         };
-        let tree = original.as_ref().map(DMeshAABBTree3::new);
+        let tree = original.as_ref().map(DMeshAABBTree3::for_reduction);
         let target = tree.as_ref().map(MeshProjectionTarget::new);
         checkpoint(&mut stops, SETUP_DONE * 0.7).await?;
         let mut reducer = Reducer::new(&mut mesh);

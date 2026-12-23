@@ -1,7 +1,7 @@
 //! Per-face colors and textures on a [`Mesh`]: [`FaceTextureData`], remapping face data when the
 //! face list is rebuilt, interpolating a texture onto split faces, the uncolored and unknown face
 //! colors, taking a color every face wears off the mesh ([`take_uniform_face_color`]), saving
-//! face colors by centroid and restoring them by nearest centroid (looked up in the kd-tree of
+//! face colors by centroid and restoring them by nearest centroid (looked up in the TinyBVH point index of
 //! `centroid_color_index.rs`), saving face textures with their corner positions and restoring
 //! them onto faces with the same corners, and placing and removing textures with an explicit
 //! mapping, plus the projection picking that stretches an image over a face's plane.
@@ -193,7 +193,7 @@ impl Mesh {
     }
 
     /// Restores per-face colors by matching each face's centroid to the nearest saved centroid,
-    /// the colour [`Mesh::find_nearest_centroid_color`] gives for it (found through a kd-tree,
+    /// the colour [`Mesh::find_nearest_centroid_color`] gives for it (found through the TinyBVH point index,
     /// `centroid_color_index.rs`). Does nothing for `None`.
     ///
     /// The nearest centroid is often on another surface: a flat side made of long thin triangles

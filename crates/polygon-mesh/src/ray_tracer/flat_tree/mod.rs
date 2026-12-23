@@ -1,8 +1,8 @@
 //! A flat, four-wide bounding-volume tree in plain `f32`/`u32` buffers, for tracing rays in a
 //! WebGPU compute shader. WGSL has no pointers or recursion and browsers have no hardware ray
 //! queries, so the tree a shader walks has to be an array of nodes it can index and a loop with a
-//! fixed-size stack. [`FlatTree::build`] takes world-space triangles, builds the crate's usual
-//! BVH ([`super::BvhBuilderLocallyOrderedClustering`], no second builder), collapses it into
+//! fixed-size stack. [`FlatTree::build`] takes world-space triangles, builds a TinyBVH
+//! double-precision bounds tree, collapses it into
 //! these buffers (`build`), and [`FlatTree::trace_closest`] and [`FlatTree::trace_any`] are the
 //! reference traversal over exactly those buffers (`traverse`), written to port line for line to
 //! WGSL. `layout` holds the two records and their bytes, and `shader` the WGSL traversal itself
