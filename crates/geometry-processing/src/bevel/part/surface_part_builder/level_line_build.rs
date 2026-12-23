@@ -5,9 +5,10 @@
 // face meet in a crest (`band_gap_crest`), and a rim whose fill refuses because a rail runs
 // backward next to a cove-to-round corner is built again cut into runs at its flips
 // (`chain_on_the_mesh::sense_flips_near`, `WorkBudget::sense_flips_to_cut`, `cove_round_retry`),
-// whichever reading named the room; every answer is read for closure and for crossing itself
-// before it is published. `level_line` (the first half) reads the pick and
-// its room and calls this.
+// whichever reading named the room. A closed rim whose fillet folded at such a corner, or was refused
+// at one, is first offered with a flat seam at every such corner it has (`rims_to_seam`). Every answer
+// is read for closure and for crossing itself before it is published. `level_line` (the first half)
+// reads the pick and its room and calls this.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,6 +25,7 @@ use crate::bevel::level_line::band_side_groups::has_a_both_sided_member;
 use crate::bevel::level_line::gap_fill::fill_with_budget;
 use crate::bevel::level_line::gap_fill::GapFillError;
 use crate::bevel::level_line::open_gap_fill;
+use crate::bevel::level_line::plain_readings;
 use crate::bevel::level_line::seam_edges::FeatureEdgeTest;
 use crate::bevel::level_line::{
     level_line_routing, BandGapRefusal, BandGapResult, BandProfile, GapFillRefusal, GapFillResult,
@@ -38,18 +40,20 @@ use solidmesh_math::Vector3;
 use solidmesh_mesh::{CancelToken, Mesh};
 
 use super::cove_round_retry::{
-    the_flips_to_cut, the_rim_cut_at_its_flips, TheOneChainRefusal, ThePick,
+    the_flips_to_cut, the_rim_cut_at_its_flips, TheBuild, TheOneChainRefusal, ThePick,
 };
 use super::level_line::{check, LevelLineAnswer, LevelLineRouteError};
 use super::level_line_kernel_handoff::{
     the_budget_for, the_kept_triangles, the_size_refusal_for, the_vertex_to_blame,
 };
 use super::level_line_memo::THE_ROUTES_SNAP;
+use super::ridden_edge_offer::OpenPick;
+use super::rims_to_seam::{the_rims_seamed, the_rims_to_seam};
 use super::BevelSurfacePartBuilder;
 
 /// The kernel's filled mesh as a `Mesh`, carrying only its kept triangles (`the_mesh_of` over
 /// `the_kept_triangles`).
-fn the_answer_of(filled: &GapFillResult) -> Mesh {
+pub(super) fn the_answer_of(filled: &GapFillResult) -> Mesh {
     match filled.mesh.as_ref() {
         Some(mesh) => {
             let mesh = mesh.borrow();
@@ -167,6 +171,17 @@ impl BevelSurfacePartBuilder {
                     phase,
                     loops: chains,
                 })
+        };
+
+        // For `ridden_edge_offer`, which reads it only where the pass comes to no part.
+        self.the_open_pick_of_the_pass = match (pick, closed) {
+            ([chain], [false]) => Some(OpenPick {
+                chain: chain.clone(),
+                is_feature_edge: is_feature_edge.clone(),
+                profile,
+                fillet_segments,
+            }),
+            _ => None,
         };
 
         let gap = build_pick(
@@ -480,6 +495,52 @@ impl BevelSurfacePartBuilder {
             Vec::new()
         };
 
+        // A closed rim whose blend folded at a cove-to-round corner, or was refused at one, is
+        // offered first with a flat seam at every such corner it has (`rims_to_seam`). Only a
+        // build at the pass's own size makes the part: a size trial asks only whether a size
+        // builds, against a clock, and the seams cost many times the one-chain build. Nor on the plain
+        // readings, which have none (`plain_readings`).
+        let the_build = TheBuild {
+            size: trial_size,
+            profile,
+            fillet_segments,
+            seam_epsilon,
+            sharp_turn_degrees,
+            known_room: gap.built().then_some(gap.room),
+            cancellation_token,
+        };
+        if profile == BandProfile::Fillet
+            && trial_size == self.size
+            && !plain_readings::flow_reads_plainly()
+        {
+            let one_chain = (!took_in_turn).then_some((&gap, &filled));
+            let budget_for = |triangles: i32| {
+                the_budget_for(
+                    triangles,
+                    cancellation_token,
+                    words_for(self, Self::BUILD_ENDS_IN_THE_PASS, 1.0),
+                )
+            };
+            let rims = the_rims_to_seam(one_chain, &flips, &the_pick, &the_build, &budget_for)?;
+            let seamed = the_rims_seamed(&the_pick, &rims, &the_build, &budget_for)?;
+            if !rims.is_empty() {
+                self.a_rim_needed_its_flips_in_the_pass = true;
+                plain_readings::note_a_refinement();
+            }
+            if let Some(mesh) = seamed {
+                level_line_routing::set_last_route(Some(format!(
+                    "{}: seamed at its cove-to-round corners",
+                    level_line_routing::LEVEL_LINE_ROUTE
+                )));
+                let stamp = self.the_stamp();
+                let key = self.the_memo_key_of(pick, closed, profile, THE_ROUTES_SNAP);
+                self.memo
+                    .remember_a_size_that_built(stamp, &key, trial_size);
+                answer.mesh = Some(mesh);
+                return Ok(answer);
+            }
+        }
+
         if !filled.filled() && !took_in_turn {
             if let Some(after_the_fill) = the_chains_in_turn(&mut said_in_turn)? {
                 filled = after_the_fill;
@@ -500,13 +561,11 @@ impl BevelSurfacePartBuilder {
             if let Some(mesh) = the_rim_cut_at_its_flips(
                 &the_pick,
                 flips.clone(),
-                trial_size,
-                profile,
-                fillet_segments,
-                seam_epsilon,
-                sharp_turn_degrees,
+                &TheBuild {
+                    known_room: None,
+                    ..the_build
+                },
                 budget,
-                cancellation_token,
             )? {
                 level_line_routing::set_last_route(Some(format!(
                     "{}: cut at its cove-to-round corners",
@@ -525,7 +584,7 @@ impl BevelSurfacePartBuilder {
         // pass's own size: a narrowing's or a size trial's refusal is not the pass's.
         self.the_rim_refused_at_its_flips =
             !filled.filled() && !flips.is_empty() && trial_size == self.size;
-        self.a_rim_refused_at_its_flips_in_the_pass |= self.the_rim_refused_at_its_flips;
+        self.a_rim_needed_its_flips_in_the_pass |= self.the_rim_refused_at_its_flips;
 
         if !filled.filled() {
             if let Some(unflowed) = self.the_unflowed_size_refusal(

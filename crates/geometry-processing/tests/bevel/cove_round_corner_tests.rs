@@ -8,12 +8,14 @@
 //! runs at its flips (a build naming them in `WorkBudget::sense_flips_to_cut`, found by
 //! `chain_on_the_mesh::sense_flips_near`), as it is cut at its setback steps.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use solidmesh::bevel::level_line::band_gap_entry_points::BandGapBuildOptions;
 use solidmesh::bevel::level_line::chain_on_the_mesh::sense_flips_near;
 use solidmesh::bevel::level_line::{gap_fill, GapFillRefusal};
 use solidmesh_math::Vector3;
+use solidmesh_mesh::{CancelToken, Mesh};
 
 use crate::end_face_builds::{as_saved, build_chains, default_budget};
 use crate::fillet_thin_front_fin::profile_of;
@@ -311,4 +313,156 @@ fn a_flip_that_cuts_nothing_new_asks_for_no_build() {
     assert!(cuts_more(&FLIP_VERTICES[..1], &FLIP_VERTICES));
     let with_a_non_flip = [FLIP_VERTICES[0], FLIP_VERTICES[1], not_a_flip];
     assert!(!cuts_more(&FLIP_VERTICES, &with_a_non_flip));
+}
+
+/// How far a one-chain fill turns at each of its rim's flips (`cove_round_retry::turns_at_its_flips`),
+/// on the recorded rims that build as one chain, at the recorded size and at ten times it where that
+/// has room. At one of them the blend comes out as a lip folded back over the corner; the others'
+/// corners turn by less than a right angle anywhere.
+#[test]
+fn a_blend_folded_at_a_corner_is_told_from_a_smooth_one() {
+    use solidmesh::bevel::part::surface_part_builder::cove_round_retry::{
+        folded_at_its_flips, turns_at_its_flips, ThePick,
+    };
+    for (name, sizes, folded) in [
+        ("center-flows-through-f3-r005", [0.05, 0.5], 2),
+        ("bottom-center-edge-f0-r005", [0.05, 0.5], 0),
+        ("bottom-center-edge-f1-r005", [0.05, 0.5], 0),
+        ("top-center-face-nose-r1", [1.0, 0.5], 0),
+    ] {
+        let fixture = Rc::new(LevelLineFixture::load(name));
+        let feature = Rc::clone(&fixture);
+        let pick = ThePick {
+            positions: &fixture.positions,
+            indices: &fixture.indices,
+            chains: &fixture.chains[..1],
+            closed: &fixture.closed[..1],
+            is_feature_edge: Rc::new(move |a, b| feature.is_feature_edge(a, b)),
+        };
+        for size in sizes {
+            let options = as_saved(&fixture, fixture.known_room);
+            let gap = build_chains(&fixture, &[0], size, &options);
+            assert!(gap.built(), "{name} at {size}: {:?}", gap.refusal);
+            let filled = gap_fill::fill(&gap, profile_of(&fixture), fixture.segments)
+                .expect("the fill runs");
+            assert!(filled.filled(), "{name} at {size}: {:?}", filled.refusal);
+            let turns = turns_at_its_flips(&gap, &filled, &pick, size);
+            assert_eq!(turns.len(), 2, "{name} has two flips");
+            assert_eq!(
+                folded_at_its_flips(&gap, &filled, &pick, size).len(),
+                folded,
+                "{name} at {size}: {turns:?}"
+            );
+        }
+    }
+}
+
+/// The most two facets of `mesh` that share an edge turn from each other near `corner`, in degrees,
+/// leaving out facets too thin to read.
+fn most_turned_near(mesh: &Mesh, corner: Vector3, size: f64) -> f64 {
+    let at = |v: i32| Vector3::from_vector3_float(mesh.vertices[v as usize]);
+    let mut on: BTreeMap<(i32, i32), Vec<Vector3>> = BTreeMap::new();
+    for face in mesh.faces.iter() {
+        let ends = [face.v0, face.v1, face.v2];
+        let [a, b, c] = ends.map(at);
+        let square = (b - a).cross(c - a);
+        let longest = (b - a).length().max((c - b).length()).max((a - c).length());
+        if ((a + b + c) / 3.0 - corner).length() > 1.5 * size
+            || square.length() < 0.01 * size * longest
+        {
+            continue;
+        }
+        for k in 0..3 {
+            let (u, w) = (ends[k], ends[(k + 1) % 3]);
+            on.entry((u.min(w), u.max(w)))
+                .or_default()
+                .push(square.get_normal());
+        }
+    }
+    on.values()
+        .filter(|normals| normals.len() == 2)
+        .map(|normals| normals[0].dot(normals[1]).clamp(-1.0, 1.0).acos())
+        .fold(0.0, f64::max)
+        .to_degrees()
+}
+
+/// A rim takes a seam at every one of its cove-to-round corners, and no two facets there are folded any
+/// more, or it is not seamed at all (`rims_to_seam::the_rims_seamed`). The first rim,
+/// folded as one chain, takes both. The second, folded by 178 degrees as one chain, takes both at 0.5,
+/// each turning 84, and none at 0.05. The half cylinder cut floor, which the one-chain fill
+/// refuses, takes none at (44.45, -36.34) and is still cut without seams.
+#[test]
+fn a_rim_is_seamed_at_every_corner_or_at_none() {
+    use solidmesh::bevel::part::surface_part_builder::cove_round_retry::{
+        the_rim_cut_at_its_flips, TheBuild, ThePick,
+    };
+    use solidmesh::bevel::part::surface_part_builder::rims_to_seam::{
+        the_rims_seamed, the_rims_to_seam,
+    };
+    for (name, size, one_chain, seams) in [
+        ("center-flows-through-f3-r005", 0.05, true, true),
+        ("center-flows-through-f3-r005", 0.5, true, true),
+        ("fifteen-mm-f4-c27-r005-batch", 0.05, true, false),
+        ("fifteen-mm-f4-c27-r005-batch", 0.5, true, true),
+        (
+            "unexpected-refusals-half-cut-floor-rim-r1",
+            1.0,
+            false,
+            false,
+        ),
+    ] {
+        let fixture = Rc::new(LevelLineFixture::load(name));
+        let feature = Rc::clone(&fixture);
+        let pick = ThePick {
+            positions: &fixture.positions,
+            indices: &fixture.indices,
+            chains: &fixture.chains[..1],
+            closed: &fixture.closed[..1],
+            is_feature_edge: Rc::new(move |a, b| feature.is_feature_edge(a, b)),
+        };
+        let gap = build_chains(&fixture, &[0], size, &as_saved(&fixture, None));
+        assert!(gap.built(), "{name} at {size}: {:?}", gap.refusal);
+        let filled =
+            gap_fill::fill(&gap, profile_of(&fixture), fixture.segments).expect("the fill runs");
+        assert_eq!(filled.filled(), one_chain, "{name} at {size}");
+        let go_on = CancelToken::new();
+        let build = TheBuild {
+            size,
+            profile: profile_of(&fixture),
+            fillet_segments: fixture.segments,
+            seam_epsilon: fixture.seam_epsilon,
+            sharp_turn_degrees: fixture.sharp_turn_degrees,
+            known_room: Some(gap.room),
+            cancellation_token: &go_on,
+        };
+        let budget_for = |_| default_budget(&fixture, false);
+        let built = Some((&gap, &filled));
+        let rims = the_rims_to_seam(built, &FLIP_VERTICES[..1], &pick, &build, &budget_for)
+            .expect("not cancelled");
+        assert_eq!(rims.len(), 1, "{name} at {size}: its rim is owed seams");
+        let flips = rims[0].flips.clone();
+        assert_eq!(flips.len(), 2, "{name} at {size}: every flip of the rim");
+        let seamed = the_rims_seamed(&pick, &rims, &build, &budget_for).expect("not cancelled");
+        assert_eq!(seamed.is_some(), seams, "{name} at {size}");
+        let Some(mesh) = seamed else {
+            if one_chain {
+                continue;
+            }
+            let build = TheBuild {
+                known_room: None,
+                ..build
+            };
+            let cut = the_rim_cut_at_its_flips(&pick, flips, &build, budget_for(0));
+            assert!(cut.expect("not cancelled").is_some(), "{name} at {size}");
+            continue;
+        };
+        assert!(
+            mesh.is_2_manifold() && mesh.is_closed_consistently_wound(),
+            "{name} at {size}"
+        );
+        for flip in flips {
+            let turn = most_turned_near(&mesh, fixture.positions[flip as usize], size);
+            assert!(turn < 90.0, "{name} at {size}: {turn} degrees at {flip}");
+        }
+    }
 }

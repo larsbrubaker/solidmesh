@@ -110,6 +110,8 @@ pub struct FieldCounterTally {
     pub max_along: i64,
     pub max_tri: i64,
     pub segment_searches: i64,
+    /// How many searches of a term clipped by an end plane ran, the dearest reading there is.
+    pub clipped_searches: i64,
     /// How many edge roots were sought, against which the queries they cost are read.
     pub roots: i64,
     /// How many of those segment searches were answered in closed form rather than by the convex

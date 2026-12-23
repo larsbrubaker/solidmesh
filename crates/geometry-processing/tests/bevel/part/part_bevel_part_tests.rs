@@ -33,6 +33,15 @@ fn fillet_on_a_cube(groups: impl FnOnce(&Mesh) -> Vec<BevelEdgeGroup>) -> BevelP
     BevelPartRequest::new(Some(Arc::new(cube)), groups, 1.0, 4, true, 20.0)
 }
 
+/// A pick in Point mode at `at`.
+fn point_pick(at: Vector3) -> BevelEdgeGroup {
+    BevelEdgeGroup {
+        selection_kind: BevelSelectionKind::Point,
+        anchor_midpoint: at,
+        ..BevelEdgeGroup::default()
+    }
+}
+
 /// One cube edge builds: a mesh, carried out by the request's translation, and a row that built.
 #[test]
 fn a_cube_edge_is_filleted_and_carried_out_to_the_operation() {
@@ -59,15 +68,10 @@ fn a_cube_edge_is_filleted_and_carried_out_to_the_operation() {
 /// all. Neither builds, so the part answers no mesh.
 #[test]
 fn a_point_pick_is_judged_by_the_point_groups() {
-    let point = |at: Vector3| BevelEdgeGroup {
-        selection_kind: BevelSelectionKind::Point,
-        anchor_midpoint: at,
-        ..BevelEdgeGroup::default()
-    };
     let request = fillet_on_a_cube(|_| {
         vec![
-            point(Vector3::new(5.0, 5.0, 5.0)),
-            point(Vector3::new(0.0, 0.0, 5.0)),
+            point_pick(Vector3::new(5.0, 5.0, 5.0)),
+            point_pick(Vector3::new(0.0, 0.0, 5.0)),
         ]
     });
 
@@ -117,18 +121,27 @@ fn the_progress_only_moves_forward_and_ends_at_the_end() {
     assert_eq!(Some(&1.0), ratios.last());
 }
 
-/// A build whose token is cancelled answers the cancel, not an outcome.
+/// A build whose token is cancelled answers the cancel, not an outcome: for an edge, for a point the
+/// Point groups refuse, and for a part with no mesh to bevel.
 #[test]
 fn a_cancelled_build_answers_the_cancel() {
     let cancel = CancelToken::new();
     cancel.cancel();
+    let edge = fillet_on_a_cube(one_edge);
+    let point = fillet_on_a_cube(|_| vec![point_pick(Vector3::new(0.0, 0.0, 5.0))]);
+    let no_mesh = BevelPartRequest {
+        mesh: None,
+        ..fillet_on_a_cube(one_edge)
+    };
 
-    let answer = bevel_part(fillet_on_a_cube(one_edge), &cancel, None);
+    for request in [edge, point, no_mesh] {
+        let answer = bevel_part(request, &cancel, None);
 
-    assert!(
-        matches!(answer, Err(BevelPartError::Cancelled)),
-        "{answer:?}"
-    );
+        assert!(
+            matches!(answer, Err(BevelPartError::Cancelled)),
+            "{answer:?}"
+        );
+    }
 }
 
 /// The rows to show for a build that could not run: every group refused, nothing built.

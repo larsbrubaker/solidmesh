@@ -1,6 +1,7 @@
 //! The corner fill: a pick whose chains meet at corners filled chain by chain - a closed chain's
 //! own two loops zipped whole, every other chain's two rail pieces zipped into a strip - and the
-//! holes left round the corners closed by the corner caps, refusing (and taking every laid
+//! holes left round the corners closed - at a flip the build cuts and wants a seam at by
+//! `flip_corner_seam`, everywhere else by the corner caps - refusing (and taking every laid
 //! triangle back out) where the shell does not close. The pieces and connectors are in
 //! `corner_fill`, the trims in
 //! `corner_fill_end_ray_trim`, the strip in `corner_rail_strip_zip`, the caps in `corner_cap`.
@@ -408,6 +409,17 @@ pub fn fill(
     let watch = WATCH_OPEN_HOLES.with(|w| w.borrow().clone());
     if let Some(watch) = watch {
         watch(&open);
+    }
+
+    if segments > 1 {
+        super::flip_corner_seam::close_the_flips(
+            &mut mesh_rc.borrow_mut(),
+            &mut open,
+            &gap.chains,
+            &last_rows,
+            &mut added,
+            &mut added_vertices,
+        )?;
     }
 
     let corners = corner_points(&gap.chains);

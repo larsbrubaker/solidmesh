@@ -9,7 +9,7 @@
 //! ([`ChainField::value_across_the_known_cut`]); the clipped least over a piece is in
 //! `chain_field_least.rs`.
 
-use solidmesh_math::Vector3;
+use solidmesh_math::{ieee_math, Vector3};
 
 use super::super::float_grid;
 use super::{ChainField, EndRayBound, ScalarField, WorkError};
@@ -152,6 +152,37 @@ impl ChainField {
         offset.dot(normal).abs()
             <= ChainField::IN_A_STOPPED_PLANE_STEPS * float_grid::step_at_point(point)
                 + tilt * offset.length()
+    }
+
+    /// Whether the triangle, though it stands wholly past a stopped end's plane by more than `past`,
+    /// may still hold a point the plane reads 0 at ([`ChainField::on_a_stopped_plane`]). The reach of
+    /// that rule is greatest at a corner of the triangle, and is taken twice over, so a "no" is sure.
+    pub fn may_read_zero_past_a_stopped_plane(&self, triangle: [Vector3; 3], past: f64) -> bool {
+        let stopped = self.stopped_ends();
+        (self.end_clips.as_deref().unwrap_or(&[]).iter())
+            .filter(|clip| {
+                if clip.parameter == 0.0 {
+                    stopped.0
+                } else {
+                    stopped.1
+                }
+            })
+            .any(|clip| {
+                let most = |of: &dyn Fn(Vector3) -> f64| {
+                    triangle
+                        .iter()
+                        .map(|&p| of(p))
+                        .fold(0.0, ieee_math::max_f64)
+                };
+                let least = triangle
+                    .iter()
+                    .map(|&p| (p - clip.vertex).dot(clip.normal))
+                    .fold(f64::INFINITY, ieee_math::min_f64);
+                let reach = (ChainField::IN_A_STOPPED_PLANE_STEPS
+                    * most(&float_grid::step_at_point))
+                    + (clip.tilt * most(&|p| (p - clip.vertex).length()));
+                least > past && least <= 2.0 * reach
+            })
     }
 }
 

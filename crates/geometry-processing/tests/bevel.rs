@@ -10,6 +10,8 @@
 //! test file; a test's path carries its group (`level_line::chain_field_tests::...`), which
 //! `.config/nextest.toml`'s filters match.
 
+#[path = "bevel/hub_on_a_slab.rs"]
+mod hub_on_a_slab;
 #[path = "bevel/kernel.rs"]
 mod kernel;
 #[path = "bevel/level_line.rs"]

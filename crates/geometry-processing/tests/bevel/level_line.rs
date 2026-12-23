@@ -79,6 +79,8 @@ pub(crate) mod corner_cap_hold_tests;
 pub(crate) mod corner_pick_with_mouth_tests;
 #[path = "corner_setback_measure_tests.rs"]
 pub(crate) mod corner_setback_measure_tests;
+#[path = "corner_strip_patch_tests.rs"]
+pub(crate) mod corner_strip_patch_tests;
 #[path = "corner_volume_measure_tests.rs"]
 pub(crate) mod corner_volume_measure_tests;
 #[path = "cove_round_corner_tests.rs"]
@@ -165,6 +167,8 @@ pub(crate) mod flat_ends_combination_tests;
 pub(crate) mod flat_ends_every_chamfer_seam_tests;
 #[path = "flat_hole_fill_tests.rs"]
 pub(crate) mod flat_hole_fill_tests;
+#[path = "flip_corner_seam_tests.rs"]
+pub(crate) mod flip_corner_seam_tests;
 #[path = "foreign_edge_index_tests.rs"]
 pub(crate) mod foreign_edge_index_tests;
 #[path = "gap_fill_tests.rs"]
@@ -291,6 +295,8 @@ pub(crate) mod own_setback_per_edge_tests;
 pub(crate) mod parallel_edges_room_tests;
 #[path = "pass_one_pinch_tests.rs"]
 pub(crate) mod pass_one_pinch_tests;
+#[path = "pick_field_reach_tests.rs"]
+pub(crate) mod pick_field_reach_tests;
 #[path = "pick_field_tests.rs"]
 pub(crate) mod pick_field_tests;
 #[path = "pick_flows_over_a_narrow_end_face_tests.rs"]
@@ -307,6 +313,8 @@ pub(crate) mod rail_monotone_tests;
 pub(crate) mod rail_station_at_a_jump_tests;
 #[path = "raked_box_fixture.rs"]
 pub(crate) mod raked_box_fixture;
+#[path = "ridden_edge_tests.rs"]
+pub(crate) mod ridden_edge_tests;
 #[path = "ridge_search_cost_tests.rs"]
 pub(crate) mod ridge_search_cost_tests;
 #[path = "ridge_survives_tests.rs"]

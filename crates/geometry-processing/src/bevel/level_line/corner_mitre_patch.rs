@@ -1,5 +1,5 @@
 //! The patch a corner hole between TWO convex rounds is filled with, laid onto the mitred solid
-//! the two rounds make ([`on_the_mitre`]).
+//! the two rounds make ([`on_the_mitre`]). A corner on a curved side is `corner_strip_patch`'s.
 
 use indexmap::IndexSet;
 use solidmesh_math::{ieee_math, Vector3};
@@ -16,7 +16,7 @@ struct Round<'a> {
 }
 
 /// The patch `filled` (over the rim `points`) laid onto the mitred solid of the two convex
-/// `rows` that meet at a corner, or `filled` unchanged where the corner is not that: two rows of
+/// `rows` that meet at a corner, or `None` where the corner is not that: two rows of
 /// one radius, convex, of three rail points or more, on axes that are not parallel, with every rim
 /// point on the mitred surface.
 ///
@@ -27,18 +27,18 @@ struct Round<'a> {
 /// the rows' own spacing, each long edge halved onto its own round's surface.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(x > y)` refuses a NaN as well.
 pub fn on_the_mitre(
-    filled: HoleFillResult,
+    filled: &HoleFillResult,
     points: &[Vector3],
     rows: &[CornerCapLastRow],
-) -> HoleFillResult {
+) -> Option<HoleFillResult> {
     if rows.len() != 2 || rows.iter().any(|row| row.concave || row.arc.len() < 3) {
-        return filled;
+        return None;
     }
 
     let radius = rows[0].radius;
     let tolerance = 1e-6 * ieee_math::max_f64(radius, rows[0].centre.length());
     if !(radius > tolerance) || (rows[1].radius - radius).abs() > tolerance {
-        return filled;
+        return None;
     }
 
     // Each round as a solid: its two side faces, rounded between their tangent lines about its
@@ -63,7 +63,7 @@ pub fn on_the_mitre(
     if rounds.iter().any(|r| r.axis.length_squared() == 0.0)
         || rounds[0].axis.cross(rounds[1].axis).length() < 1e-3
     {
-        return filled;
+        return None;
     }
 
     // Which of the round's three surfaces a reading is of: 0 the round, 1 its first side face, 2
@@ -97,7 +97,7 @@ pub fn on_the_mitre(
         .iter()
         .any(|&q| ieee_math::max_f64(read(0, q).0, read(1, q).0).abs() > on_the_mitre)
     {
-        return filled;
+        return None;
     }
 
     let n = points.len();
@@ -274,7 +274,7 @@ pub fn on_the_mitre(
         }
     }
 
-    HoleFillResult::new(filled.failure, vertices, triangles)
+    Some(HoleFillResult::new(filled.failure, vertices, triangles))
 }
 
 /// Every triangle on edge `a`-`b` (either way round) split at vertex `middle`, keeping winding;

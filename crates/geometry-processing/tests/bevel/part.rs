@@ -9,6 +9,10 @@ pub(crate) mod part_bevel_part_tests;
 pub(crate) mod part_bevel_platform_bits_tests;
 #[path = "part/part_bevel_routing_tests.rs"]
 pub(crate) mod part_bevel_routing_tests;
+#[path = "part/part_cancel_tests.rs"]
+pub(crate) mod part_cancel_tests;
+#[path = "part/part_corner_between_rounds_tests.rs"]
+pub(crate) mod part_corner_between_rounds_tests;
 #[path = "part/part_cove_round_next_flip_tests.rs"]
 pub(crate) mod part_cove_round_next_flip_tests;
 #[path = "part/part_level_line_known_room_tests.rs"]
@@ -27,6 +31,8 @@ pub(crate) mod part_partial_round_tests;
 pub(crate) mod part_pick_memo_crossing_tests;
 #[path = "part_pick_memo_tests.rs"]
 pub(crate) mod part_pick_memo_tests;
+#[path = "part/part_plain_floor_tests.rs"]
+pub(crate) mod part_plain_floor_tests;
 #[path = "part_progress_bar_tests.rs"]
 pub(crate) mod part_progress_bar_tests;
 #[path = "part/part_progress_without_the_clock_tests.rs"]
@@ -37,8 +43,22 @@ pub(crate) mod part_prologue_tests;
 pub(crate) mod part_refusal_place_tests;
 #[path = "part/part_replay_tests.rs"]
 pub(crate) mod part_replay_tests;
+#[path = "part/part_ridden_crease_tests.rs"]
+pub(crate) mod part_ridden_crease_tests;
 #[path = "part_self_intersection_check_tests.rs"]
 pub(crate) mod part_self_intersection_check_tests;
+#[path = "part/part_slot_boss_tests.rs"]
+pub(crate) mod part_slot_boss_tests;
+#[path = "part/part_slot_floor_seam_tests.rs"]
+pub(crate) mod part_slot_floor_seam_tests;
+#[path = "part/part_slot_mount_picks_tests.rs"]
+pub(crate) mod part_slot_mount_picks_tests;
+#[path = "part/part_slot_mount_tests.rs"]
+pub(crate) mod part_slot_mount_tests;
+#[path = "part/part_slot_paint_tests.rs"]
+pub(crate) mod part_slot_paint_tests;
+#[path = "part/part_stair_seam_tests.rs"]
+pub(crate) mod part_stair_seam_tests;
 #[path = "part/part_surface_part_builder_s3_tests.rs"]
 pub(crate) mod part_surface_part_builder_s3_tests;
 #[path = "part/part_surface_part_builder_tests.rs"]
@@ -49,3 +69,5 @@ pub(crate) mod part_tea_scoop_outside_fillet_tests;
 pub(crate) mod part_touching_loops_tests;
 #[path = "prism_tests.rs"]
 mod prism_tests;
+#[path = "part/ridden_cove_shape.rs"]
+pub(crate) mod ridden_cove_shape;

@@ -3,9 +3,11 @@
 //! part builder). What is here is what a test reads or plants: the route a build took
 //! (`last_route`, `first_route`, written by the builder as it goes), the watched pick
 //! ([`LevelLineChainWatch`] through `watch`), the known room (`watch_room`), the work
-//! allowances (`watch_budget`) and two failure injections (`fail_the_crest_attempt`,
-//! `fail_the_second_half`). Nothing in a product sets any of them, and each costs a build one
-//! check where it is unset.
+//! allowances (`watch_budget`) and six failure injections (`fail_the_crest_attempt`,
+//! `fail_the_ride`, `fail_the_second_half`, `stop_the_second_half`, `stop_a_size_trial`,
+//! `plant_in_the_floor`). The last three are taken by the first build they reach and are then unset; the
+//! others hold until a test takes them back. Nothing in a product sets any of them, and each costs a
+//! build one check where it is unset.
 //!
 //! They are per-thread rather than on the request because they are a test's own instruments,
 //! reaching the build through whatever drives it (a document's rebuild, the app's panel) without
@@ -35,9 +37,17 @@ struct RouteRecord {
     first: Option<String>,
     /// Whether the crest attempt is made to fail ([`fail_the_crest_attempt`]).
     crest_attempt_fails: bool,
+    /// Whether a ride along an unpicked crease is made to fail ([`fail_the_ride`]).
+    ride_fails: bool,
     /// Whether the second half of a pass built in two is made to refuse
     /// ([`fail_the_second_half`]).
     second_half_fails: bool,
+    /// What the next second half of a pass built in two is stopped by ([`stop_the_second_half`]).
+    second_half_stopped: Option<PlantedStop>,
+    /// What the next build a search for a size makes is stopped by ([`stop_a_size_trial`]).
+    size_trial_stopped: Option<PlantedStop>,
+    /// What the next pick's passes are made to come to ([`plant_in_the_floor`]).
+    planted_in_the_floor: PlantedPasses,
     /// The chain watch ([`watch`]).
     chain_watch: Option<ChainWatch>,
     /// The room watch ([`watch_room`]).
@@ -159,6 +169,17 @@ pub fn fail_the_crest_attempt(on: bool) {
     locked(&record()).crest_attempt_fails = on;
 }
 
+/// A test seam: makes this thread's rides along an unpicked crease (`ridden_edge_band::build`) fail
+/// with a defect, so a test can show a failed ride leaves the pick its own refusal.
+pub fn fail_the_ride(on: bool) {
+    locked(&record()).ride_fails = on;
+}
+
+/// Whether [`fail_the_ride`] is set on this thread's record.
+pub fn the_ride_fails() -> bool {
+    locked(&record()).ride_fails
+}
+
 /// A test seam: makes the second half of a pass built in two (the app's face rim built after its
 /// partner) refuse, so the branch that keeps the pass's earlier answer can be reached. Off by
 /// default; nothing in the app sets it.
@@ -169,6 +190,66 @@ pub fn fail_the_second_half(on: bool) {
 /// Whether [`fail_the_second_half`] is set on this thread's record.
 pub fn the_second_half_fails() -> bool {
     locked(&record()).second_half_fails
+}
+
+/// What a build is made to stop at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlantedStop {
+    /// A fault of the construction's own.
+    Fault,
+    /// A cancel.
+    Cancelled,
+}
+
+/// A test seam: stops the next second half of a pass built in two as its own first pass begins, so that
+/// what the pick had already come to can be shown to stand after a fault, and not after a cancel. The one
+/// second half takes it, and any after it has none.
+pub fn stop_the_second_half(at: Option<PlantedStop>) {
+    locked(&record()).second_half_stopped = at;
+}
+
+/// What [`stop_the_second_half`] asked for, which is then forgotten.
+pub fn take_what_stops_the_second_half() -> Option<PlantedStop> {
+    locked(&record()).second_half_stopped.take()
+}
+
+/// A test seam: stops the next build that is made only to offer a size, so that what becomes of the pick
+/// after a fault there can be shown. The one build takes it, and any after it has none.
+pub fn stop_a_size_trial(at: Option<PlantedStop>) {
+    locked(&record()).size_trial_stopped = at;
+}
+
+/// What [`stop_a_size_trial`] asked for, which is then forgotten.
+pub fn take_what_stops_a_size_trial() -> Option<PlantedStop> {
+    locked(&record()).size_trial_stopped.take()
+}
+
+/// What one pass of a pick is made to come to ([`plant_in_the_floor`]). A group is named by its place in
+/// the pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlantedOutcome {
+    /// The group is refused, and the rest built without it.
+    Refused(i32),
+    /// The group's row says this many of its loops were refused.
+    LostLoops(i32, usize),
+    /// The pass stops before anything is built.
+    Stopped(PlantedStop),
+    /// The pass stops after a refinement was noted in it.
+    RefinedThenStopped(PlantedStop),
+}
+
+/// The planted outcomes of a pick's first pass and its plain pass.
+pub type PlantedPasses = [Option<PlantedOutcome>; 2];
+
+/// A test seam: makes the passes of this thread's next pick come to what is asked, so each way the part
+/// builder's `plain_floor` can answer is reached. The next pick takes it, and the one after has none.
+pub fn plant_in_the_floor(passes: PlantedPasses) {
+    locked(&record()).planted_in_the_floor = passes;
+}
+
+/// What [`plant_in_the_floor`] asked for, which is then forgotten.
+pub fn take_what_is_planted_in_the_floor() -> PlantedPasses {
+    std::mem::take(&mut locked(&record()).planted_in_the_floor)
 }
 
 /// Whether [`fail_the_crest_attempt`] is set on this thread's record.

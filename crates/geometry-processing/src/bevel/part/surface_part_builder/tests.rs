@@ -1,19 +1,28 @@
 // Unit pins of the surface part builder's private bookkeeping, which no whole-build test reaches
 // directly: the touching loops left alone where the band refused a touch, and
 // put back once their partner went (`touching_loops`). The touch the band reads is the level
-// line's to set, so these set it directly.
+// line's to set, so these set it directly. And what an error is taken for where an answer is already in
+// hand (`build::unless_a_fault`), for every way a cancel comes wrapped.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::bevel::level_line::band_gap::BandGapBuildError;
+use crate::bevel::level_line::band_gap_in_turn::BuildAndFillError;
+use crate::bevel::level_line::band_gap_reading::ReadRoomError;
+use crate::bevel::level_line::band_side_tagging_ends::SideTaggingError;
+use crate::bevel::level_line::gap_fill::GapFillError;
+use crate::bevel::level_line::{LevelLineMeshError, WorkError};
 use crate::bevel::{BevelAdvisoryArg, BevelAdvisoryCode, BevelLoopFailure, BevelRebuildAdvisories};
 use crate::topology::{BevelEdgeGroup, BevelEdgeGroupResolution, FeatureEdge, FeatureEdgeSet};
 use indexmap::IndexMap;
 use solidmesh_math::Color;
 use solidmesh_math::{Matrix4X4, Vector3, Vector3Float};
-use solidmesh_mesh::Mesh;
+use solidmesh_mesh::{CancelToken, Mesh};
 
-use super::{BevelSurfacePartBuilder, RimLoop};
+use super::build::unless_a_fault;
+use super::level_line::LevelLineRouteError;
+use super::{BevelSurfacePartBuilder, RimLoop, SurfacePartBuildError};
 
 /// One closed triangle loop through these vertices, its edges numbered from `first_edge`.
 fn triangle_loop(vertices: [i32; 3], first_edge: i32) -> Vec<FeatureEdge> {
@@ -161,4 +170,44 @@ fn rust_only_a_touch_leaves_one_loop_of_the_pair_alone_and_puts_it_back_once_its
     again.retain(|one| *one != left && *one != partner);
     builder.put_back_the_loops_whose_partner_went(&rim, &mut again, &results, &mut IndexMap::new());
     assert!(!again.contains(&left));
+}
+
+/// An error met while the token is cancelled is a cancel, whichever step it is wrapped by; with the token
+/// live it is a fault, which leaves the answer in hand. A bare cancel is one either way.
+#[test]
+fn an_error_while_the_token_is_cancelled_is_a_cancel() {
+    type Wrapped = LevelLineRouteError;
+    let errors: [fn() -> Wrapped; 8] = [
+        || Wrapped::ReadRoom(ReadRoomError::Cancelled),
+        || Wrapped::Build(BandGapBuildError::Cancelled),
+        || Wrapped::Fill(GapFillError::Cancelled),
+        || {
+            Wrapped::Fill(GapFillError::Mesh(LevelLineMeshError::Work(
+                WorkError::Cancelled,
+            )))
+        },
+        || Wrapped::BuildAndFill(BuildAndFillError::Build(BandGapBuildError::Cancelled)),
+        || Wrapped::BuildAndFill(BuildAndFillError::Fill(GapFillError::Cancelled)),
+        || Wrapped::SideTagging(SideTaggingError::Work(WorkError::Cancelled)),
+        || Wrapped::Build(BandGapBuildError::Defect("a fault".to_string())),
+    ];
+    let live = CancelToken::new();
+    let cancelled = CancelToken::new();
+    cancelled.cancel();
+    let asked =
+        |error: SurfacePartBuildError, token: &CancelToken| unless_a_fault::<()>(Err(error), token);
+    for error in errors {
+        let said = format!("{:?}", error());
+        let error = || SurfacePartBuildError::from(error());
+        let answer = asked(error(), &cancelled);
+        assert!(
+            matches!(answer, Err(SurfacePartBuildError::Cancelled)),
+            "{said}"
+        );
+        assert!(matches!(asked(error(), &live), Ok(None)), "{said}");
+    }
+    for token in [&live, &cancelled] {
+        let answer = asked(SurfacePartBuildError::Cancelled, token);
+        assert!(matches!(answer, Err(SurfacePartBuildError::Cancelled)));
+    }
 }

@@ -4,11 +4,14 @@
 // are to blame. The one pass (`build`) drops and retries what this blames; the size search
 // (`size_that_fits`) asks it at smaller sizes; the existing construction past the level line's
 // room (`past_the_level_lines_room`) asks it again with the level line set aside. The planning it
-// shares with the pass in two is `pass_in_two::try_plan_these_loops`.
+// shares with the pass in two is `pass_in_two::try_plan_these_loops`. A pass none of
+// them builds that is one open cove into a cusp is offered the crease it narrows to
+// (`ridden_edge_offer`).
 
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use crate::bevel::level_line::plain_readings;
 use crate::bevel::surface::{
     surface_bevel_builder, surface_mesh_closure, surface_room, surface_run_stops_short,
     SurfaceBandRunsOffOverAStretch, SurfaceBuildFailure, SurfaceBuildOptions,
@@ -43,6 +46,42 @@ impl BevelSurfacePartBuilder {
     /// question of one group at smaller and smaller numbers to find the largest one it answers yes
     /// to.
     pub fn try_these_groups_together(
+        &mut self,
+        contributing: &[Rc<RimLoop>],
+        results: &mut [Option<BevelGroupResult>],
+        trial_size: f64,
+        cancellation_token: &CancelToken,
+    ) -> Result<PassAttempt, SurfacePartBuildError> {
+        let attempt =
+            self.try_beside_their_creases(contributing, results, trial_size, cancellation_token)?;
+
+        // A cove run into a cusp that nothing else builds rounds onto the crease it narrows to. Not
+        // while the level line is set aside: that attempt is one step of the one that asked for it. Nor
+        // on the plain readings, which ride none (`plain_readings`).
+        if attempt.mesh.is_none()
+            && attempt.condemned.is_none()
+            && !self.the_level_line_is_set_aside
+            && !plain_readings::flow_reads_plainly()
+        {
+            if let Some(mesh) = self.the_round_that_rides_its_crease(
+                contributing,
+                results,
+                trial_size,
+                cancellation_token,
+            )? {
+                plain_readings::note_a_refinement();
+                return Ok(PassAttempt {
+                    mesh: Some(mesh),
+                    ..PassAttempt::default()
+                });
+            }
+        }
+
+        Ok(attempt)
+    }
+
+    /// [`Self::try_these_groups_together`] with every crease nobody picked a bound, none ridden.
+    fn try_beside_their_creases(
         &mut self,
         contributing: &[Rc<RimLoop>],
         results: &mut [Option<BevelGroupResult>],

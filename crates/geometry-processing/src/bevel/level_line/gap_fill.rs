@@ -5,7 +5,8 @@
 //! wrap ([`largest_backward_step`]) and the chains' independence check
 //! ([`no_two_chains_share_a_vertex`]), the rail senses' constructor and their pairing
 //! ([`try_pair`]), the excursion rule ([`within_excursion`]), a loop's two senses ([`senses`],
-//! [`try_envelope`]) and the zipper's merge ([`merge`]), and the fill's entry points ([`fill`],
+//! [`try_envelope`], each vertex over a closed chain's start named as its neighbours are) and
+//! the zipper's merge ([`merge`]), and the fill's entry points ([`fill`],
 //! [`fill_with_budget`], [`fill_within`]); one chain's fill is `gap_fill_one_chain`.
 
 use std::collections::HashMap;
@@ -312,7 +313,8 @@ pub struct GapFillRailSenses {
     pub backward: Option<Rc<ZipRail>>,
     /// How much parameter the backward reading had to flatten away.
     pub backward_cost: f64,
-    /// Where the deeper of the two refusals happened, for a refusal to name.
+    /// The loop vertex the refused reading that got farther along the loop stopped at, for a
+    /// refusal to name; the loop's first vertex where neither reading was refused.
     pub offending: i32,
 }
 
@@ -547,45 +549,113 @@ pub fn within_excursion(envelope: f64, reading: f64, chain: &ChainField, slack: 
     envelope - reading <= slack + (MONOTONE_EXCURSION_OF_SETBACK * chain.setback_at(envelope))
 }
 
-/// Re-expresses a loop as a rail BOTH ways round: each sense is cut open at
+/// A loop's chain parameters, each vertex over the chain's SEAM read by the name its neighbours
+/// call for. A closed chain's start is one point with two names, 0 and the chain's length, and the
+/// field answers either. A rail that meets the start where the chain turns has a vertex exactly over
+/// it part way through a stretch that reads up to the length: named 0 there, it reads as a second
+/// wrap, and a rail that goes round once is refused.
+///
+/// A vertex is over the seam where its reading is one of the two names to within the precision two
+/// parameters are told apart by ([`PARAMETER_TIE_RELATIVE`]). It takes the name nearer to both the
+/// vertices beside it (past any others over the seam); where those two stand on either side of the
+/// seam it is the wrap itself, and keeps the name it was read by. So does every vertex of a loop
+/// that already runs one way but for a single step: that step is its wrap, though a loop of a few
+/// vertices can have both the wrap's neighbours past the chain's middle.
+fn named_as_the_neighbours_call_the_seam(gap_loop: &GapLoop, chain: &ChainField) -> Vec<f64> {
+    let read = &gap_loop.parameters;
+    let mut named = read.clone();
+    let turns_back = |sign: f64| {
+        (0..read.len())
+            .filter(|&i| (read[(i + 1) % read.len()] - read[i]) * sign < 0.0)
+            .count()
+    };
+    if !chain.is_closed || turns_back(1.0) <= 1 || turns_back(-1.0) <= 1 {
+        return named;
+    }
+
+    let length = chain.length;
+    let tie = PARAMETER_TIE_RELATIVE * length;
+    let count = read.len();
+    let over_the_seam = |t: f64| t <= tie || t >= length - tie;
+    let beside = |i: usize, step: usize| {
+        (1..count)
+            .map(|k| read[(i + (k * step)) % count])
+            .find(|&t| !over_the_seam(t))
+    };
+    for i in (0..count).filter(|&i| over_the_seam(read[i])) {
+        if let (Some(before), Some(after)) = (beside(i, count - 1), beside(i, 1)) {
+            let past_the_middle = before > length / 2.0;
+            if past_the_middle == (after > length / 2.0) {
+                named[i] = if past_the_middle { length } else { 0.0 };
+            }
+        }
+    }
+
+    named
+}
+
+/// Re-expresses a loop as a rail BOTH ways round, its vertices over the chain's seam named as their
+/// neighbours call for ([`named_as_the_neighbours_call_the_seam`]): each sense is cut open at
 /// its own largest backward step and takes its monotone envelope, and reports what that envelope
 /// had to flatten. Nothing is sorted - a loop whose parameter wanders is a fact about the cut, not
 /// something to tidy away - and nothing here picks a sense, because only the PAIR of loops can say
 /// which sense is which.
 pub fn senses(gap_loop: &GapLoop, chain: &ChainField, slack: f64) -> GapFillRailSenses {
     let mut vertices = gap_loop.vertices.clone();
-    let mut parameters = gap_loop.parameters.clone();
-    let (forward, forward_cost, forward_offender) = try_envelope(
-        &vertices,
-        &parameters,
-        largest_backward_step(&gap_loop.parameters, false),
-        false,
-        chain,
-        slack,
-    );
+    let plainly = super::plain_readings::reads_plainly();
+    let read = if plainly {
+        gap_loop.parameters.clone()
+    } else {
+        named_as_the_neighbours_call_the_seam(gap_loop, chain)
+    };
+    let mut parameters = read.clone();
+    let forward_wrap = largest_backward_step(&read, false);
+    let (forward, forward_cost, forward_offender) =
+        try_envelope(&vertices, &parameters, forward_wrap, false, chain, slack);
 
     vertices.reverse();
     parameters.reverse();
-    let (backward, backward_cost, backward_offender) = try_envelope(
-        &vertices,
-        &parameters,
-        largest_backward_step(&gap_loop.parameters, true),
-        true,
-        chain,
-        slack,
-    );
+    let backward_wrap = largest_backward_step(&read, true);
+    let (backward, backward_cost, backward_offender) =
+        try_envelope(&vertices, &parameters, backward_wrap, true, chain, slack);
 
-    let offender = if backward_offender < 0 {
+    // A refusal names the vertex it stopped at, and only the sense the loop really runs in stops
+    // where the rail goes wrong: read against its climb a loop falls from its first steps, wherever
+    // it was cut open. So the refusal that got farther along its reading is the one named. Each
+    // sense counts in its own order of the vertices, which `vertices` now holds reversed.
+    let count = vertices.len() as i32;
+    let along = |offender: i32, wrap: i32| {
+        if offender < 0 {
+            -1
+        } else {
+            (offender - (wrap + 1)).rem_euclid(count)
+        }
+    };
+    // Read plainly, the backward sense's place in the reversed order is taken for one in the loop's own.
+    let plain_offending = gap_loop.vertices[0.max(if backward_offender < 0 {
         forward_offender
     } else {
         backward_offender
+    }) as usize];
+    let offending = if plainly {
+        plain_offending
+    } else if along(backward_offender, backward_wrap) > along(forward_offender, forward_wrap) {
+        vertices[backward_offender as usize]
+    } else {
+        gap_loop.vertices[0.max(forward_offender) as usize]
     };
+    // The vertex is named only where neither sense is a rail. A loop can read either way round, one way
+    // or neither.
+    let refused = forward.is_none() && backward.is_none();
+    if read != gap_loop.parameters || (refused && offending != plain_offending) {
+        super::plain_readings::note_a_refinement();
+    }
     GapFillRailSenses::new(
         forward.map(Rc::new),
         forward_cost,
         backward.map(Rc::new),
         backward_cost,
-        gap_loop.vertices[0.max(offender) as usize],
+        offending,
     )
 }
 

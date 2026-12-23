@@ -1,23 +1,26 @@
-// A face rim built after its partner: where a pass's level-line build refused because a face rim's
-// rail runs backward next to one of its cove-to-round corners (the cove-round offer's trigger,
-// `cove_round_retry::the_flips_to_cut`) and the pick also holds groups that are not face rims, the
-// pass is built IN TWO. The other groups go first, on the part as picked; the face rims go second,
-// re-flooded from their face anchors on the first pass's output (`bevel_edge_group_resolver`), by a
-// second level-line builder over that mesh. It is asked only after the pass built as it always was
-// has refused a group (`build_the_groups_together`), so what blends today keeps its look, and its
-// answer is taken only where it refuses fewer groups. The order follows one rule ([`goes_first`]): the group
+// A face rim built after its partner: where a pass refused a group, a face rim of it did not blend
+// cleanly at one of its cove-to-round corners, and the pick also holds groups that are not face rims,
+// the pass is built IN TWO. Such a rim is one whose level-line build refused because a rail ran backward
+// next to the corner (`cove_round_retry::the_flips_to_cut`), or that is owed a seam there
+// (`rims_to_seam`), taken or not: a rim that builds by itself with its seams can still leave no room for
+// the edge picked beside it, which fits where it goes first. The other groups go first, on the part as
+// picked; the face rims go second, re-flooded from their face anchors on the first pass's output
+// (`bevel_edge_group_resolver`), by a second level-line builder over that mesh. It is
+// asked only after the pass built as it always was has refused a group (`the_groups_as_they_come`), so
+// what blends today keeps its look, and its answer is taken only where it refuses fewer groups; a fault
+// in either half leaves the pass's own. The order follows one rule ([`goes_first`]): the group
 // whose answer leaves the other group's face still readable goes first. A face rim re-floods from
 // its face on any mesh; an open edge chain is found by its own edges, which a round laid first
 // would eat. On "Unexpected Refusals.mcx" the tangent chain's round ends flush on the floor, and
 // the floor's rim, re-read round the floor that leaves, then blends as one round. Every other
-// pass's route is untouched. `build_the_groups_together` asks this. As for a pass the sections
+// pass's route is untouched. `the_groups_as_they_come` asks this. As for a pass the sections
 // build in two, the two-pass mesh relies on each half's own route for closure and for not
 // crossing itself (every level-line answer is read for both before it is published).
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::bevel::level_line::level_line_routing;
+use crate::bevel::level_line::level_line_routing::{self, PlantedOutcome};
 use crate::bevel::{BevelAdvisory, BevelAdvisoryCode, BevelGroupResult, BevelLoopFailure};
 use crate::topology::bevel_edge_group_resolver;
 use crate::topology::{BevelEdgeGroup, BevelSelectionKind};
@@ -63,7 +66,7 @@ impl BevelSurfacePartBuilder {
 
         // The first half on the part as picked; the trigger is this pass's, not the half's.
         self.the_rim_refused_at_its_flips = false;
-        self.a_rim_refused_at_its_flips_in_the_pass = false;
+        self.a_rim_needed_its_flips_in_the_pass = false;
         let mesh_a = self.the_one_pass(
             &mut first,
             results,
@@ -147,6 +150,10 @@ impl BevelSurfacePartBuilder {
         let building_b: Vec<i32> = (0..offered_b.len() as i32)
             .filter(|&index| offered_b[index as usize])
             .collect();
+        // The test seam that stops it part way (`stop_the_second_half`), in both its passes.
+        if let Some(at) = level_line_routing::take_what_stops_the_second_half() {
+            level_line_routing::plant_in_the_floor([Some(PlantedOutcome::Stopped(at)); 2]);
+        }
         // The test seam that makes the second half refuse (`fail_the_second_half`): it builds
         // nothing and leaves its groups without rows, which the pass counts as refused.
         let mesh_b = if level_line_routing::the_second_half_fails() {

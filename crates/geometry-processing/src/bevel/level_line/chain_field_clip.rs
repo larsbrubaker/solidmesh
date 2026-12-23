@@ -9,7 +9,10 @@ use std::rc::Rc;
 use solidmesh_math::{ieee_math, Vector3};
 
 use super::super::float_grid;
-use super::{ChainField, ChainFieldEndClip, ChainFieldExtension, ChainFieldMeshPiece, FieldSample};
+use super::{
+    ChainField, ChainFieldEndClip, ChainFieldExtension, ChainFieldMeshPiece, FieldCounters,
+    FieldSample,
+};
 
 /// Whether two end clips are one plane to FLOAT NOISE only: the same facing to 1e-9 and each
 /// vertex within four float steps (at the vertices' magnitude) of the other's plane. Held to float
@@ -189,7 +192,7 @@ impl ChainField {
     }
 
     /// Whether the chain's first and last ends are stopped.
-    fn stopped_ends(&self) -> (bool, bool) {
+    pub(super) fn stopped_ends(&self) -> (bool, bool) {
         (
             self.end_ray_bounds.0.is_some_and(|bound| bound.stopped),
             self.end_ray_bounds.1.is_some_and(|bound| bound.stopped),
@@ -266,6 +269,7 @@ impl ChainField {
         ray: Option<&ChainFieldExtension>,
         term: &dyn Fn(Vector3) -> f64,
     ) -> (f64, Vector3) {
+        FieldCounters::with(|t| t.clipped_searches += 1);
         let h = |p: Vector3| ieee_math::max_f64(term(p), self.clip_at(p).0);
 
         let (corners, count) = piece.corners();

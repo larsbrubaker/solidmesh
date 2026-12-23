@@ -9,7 +9,9 @@
 //! end on a rim) it refuses there, before the refinement. Its faults travel as
 //! [`BuildFault`] (`band_gap_build_fault.rs`), which
 //! [`band_gap::build_unvalidated`](super::band_gap::build_unvalidated) turns into the caller's
-//! outcomes. Step 1's setbacks and fields are `band_gap_setback_fields.rs`'s.
+//! outcomes. Step 1's setbacks and fields are `band_gap_setback_fields.rs`'s. A chain that rides an unpicked
+//! crease has its sides held and its room read by `ridden_edge_band.rs`, on setbacks for this size
+//! alone.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -31,8 +33,8 @@ use super::{
     band_gap_extra_fields, band_group_fields, band_room_pair_room_pick, band_side_tagging,
     band_triangles, consumed_to_the_rim, corner_tie_points, end_clip_corners, gap_loop_walk,
     known_cut_trace, narrow_face_flow, one_chain_room, pick_validation, pinch_ladder_search,
-    sharp_joint_corners, side_roots_settling, side_witness, square_crease_end_clip,
-    swallowed_side_runs, triangle_edges,
+    ridden_edge_band, sharp_joint_corners, side_roots_settling, side_witness,
+    square_crease_end_clip, swallowed_side_runs, triangle_edges,
 };
 use super::{
     BandGapRefusal, BandGapResult, BandGroup, ChainEdgeNotOnTwoTriangles, FieldCounters, GapLoop,
@@ -65,6 +67,7 @@ pub(super) fn build_from_the_setbacks(
         fillet_segments,
         step_corners,
         handed_in_room,
+        ridden,
         ..
     } = *args;
     let is_feature_edge: FeatureEdgeTest =
@@ -131,7 +134,7 @@ pub(super) fn build_from_the_setbacks(
                 let read = read_the_pick(Some(&fields))?;
                 let room = read.room;
                 flowed = Some(read);
-                Ok::<f64, super::band_side_tagging_ends::SideTaggingError>(room)
+                Ok::<f64, super::band_room::RoomWithinError>(room)
             })?;
         if takes {
             *unflowed_room = Some(plain_room);
@@ -167,10 +170,16 @@ pub(super) fn build_from_the_setbacks(
         fillet_segments,
         step_corners,
     };
-    let (tags, groups) = match band_gap_build_sides::tag_the_sides(&side_inputs, unflowed_room)? {
+    let (mut tags, groups) = match band_gap_build_sides::tag_the_sides(&side_inputs, unflowed_room)?
+    {
         Sides::Tagged(tags, groups) => (tags, groups),
         Sides::Refused(refusal) => return Ok(*refusal),
     };
+
+    // A ridden crease's far face is not the round's, however smoothly the wall runs into it.
+    if let Some(ridden) = ridden {
+        ridden_edge_band::hold_the_flood(positions, indices, ridden, &*is_feature_edge, &mut tags)?;
+    }
 
     let mesh = Rc::new(RefCell::new(LevelLineMesh::from_triangles(
         positions,
@@ -204,7 +213,20 @@ pub(super) fn build_from_the_setbacks(
     // came in, tagged into its two sides.
     let mut read_room: Option<f64> = None;
     let mut read_room_set_by = RoomSource::nothing();
-    if only && known_room.is_none() {
+    if let Some(ridden) = ridden {
+        // Its setbacks hold for this size alone: the size itself is the room, or there is none.
+        LevelLineWork::enter(LevelLineWorkPhase::CutRoom);
+        let clear = ridden_edge_band::is_clear(
+            &mesh,
+            &chain_edges[0],
+            &field,
+            ridden,
+            &*is_feature_edge,
+            tolerance,
+            snap,
+        )?;
+        read_room = Some(if clear { size } else { 0.0 });
+    } else if only && known_room.is_none() {
         LevelLineWork::enter(LevelLineWorkPhase::CutRoom);
         let (room, set_by) = one_chain_room::read_in_the_build(
             positions,
@@ -244,6 +266,7 @@ pub(super) fn build_from_the_setbacks(
         _ => None,
     };
     let ends_on_the_rim = consumed_rims.is_some();
+    let consumed_rims = consumed_rims.or(ridden.map(|ridden| ridden.segments(positions)));
 
     // A pick of ONE chain whose own room, read just above, refuses the size and whose band does not
     // end on a rim is refused HERE, before the refinement. Nothing after this point can change that

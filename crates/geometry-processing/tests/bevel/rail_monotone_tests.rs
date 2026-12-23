@@ -7,12 +7,18 @@
 //! `RailIsNotMonotone` on a loop that goes round the chain exactly once. The prism below reproduces
 //! that shape of input synthetically. Parameter rows are loops over the same-named test.
 //! `room_rigid_motion_tests.rs` reads the prism too (`rounded_dented_prism_solid`).
+//!
+//! A closed chain's start has two names, 0 and the chain's length, and a rail vertex over it is
+//! read by the one its neighbours call for; the loops here are hand-written readings round a
+//! square.
 
 #![allow(dead_code)]
 
 use solidmesh::bevel::level_line::band_gap_entry_points::{self, BandGapBuildOptions};
 use solidmesh::bevel::level_line::gap_fill;
-use solidmesh::bevel::level_line::{BandProfile, GapFillRefusal, GapFillResult};
+use solidmesh::bevel::level_line::{
+    BandProfile, ChainField, GapFillRefusal, GapFillResult, GapLoop,
+};
 use solidmesh_math::{Vector2, Vector3};
 
 use crate::level_line_feature_edges::feature_edges_over;
@@ -44,6 +50,103 @@ fn the_removed_volume_is_continuous_in_the_size() {
     assert!(at > 0.0);
     assert!(just_over > at);
     assert!(just_over - at < at * 0.2);
+}
+
+/// A closed square chain, 40 round, of setback 1.
+fn square() -> ChainField {
+    ChainField::from_polyline(
+        &[
+            Vector3::ZERO,
+            Vector3::new(10.0, 0.0, 0.0),
+            Vector3::new(10.0, 10.0, 0.0),
+            Vector3::new(0.0, 10.0, 0.0),
+        ],
+        true,
+        &[1.0; 4],
+    )
+    .expect("a valid polyline")
+}
+
+/// The rail that goes round the square by `readings`, vertex `i` numbered `i`; panics where it is
+/// refused.
+fn rail_of(readings: &[f64]) -> (Vec<i32>, Vec<f64>, f64) {
+    let gap_loop = GapLoop::new(
+        1,
+        true,
+        (0..readings.len() as i32).collect(),
+        readings.to_vec(),
+        0,
+        false,
+        None,
+    );
+    let read = gap_fill::senses(&gap_loop, &square(), 0.01);
+    let rail = read
+        .forward
+        .unwrap_or_else(|| panic!("{readings:?} goes round once and is refused"));
+    (
+        rail.vertices.clone(),
+        rail.parameters.clone(),
+        read.forward_cost,
+    )
+}
+
+/// A rail that meets the chain's start on a turn has a vertex exactly over the start amid others
+/// that read up to the chain's whole length, or amid others that read from 0. Either way it goes
+/// round once, and the vertex over the start is read on its neighbours' side of the seam.
+#[test]
+fn a_vertex_over_the_chains_start_is_read_as_its_neighbours_are() {
+    let (vertices, parameters, flattened) = rail_of(&[5.0, 15.0, 25.0, 35.0, 0.0, 39.9]);
+    assert_eq!(vertices, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(parameters, [5.0, 15.0, 25.0, 35.0, 40.0, 40.0]);
+    assert!((flattened - 0.1).abs() < 1e-12, "{flattened}");
+
+    let (vertices, parameters, flattened) = rail_of(&[0.1, 40.0, 5.0, 15.0, 25.0, 35.0]);
+    assert_eq!(vertices, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(parameters, [0.1, 0.1, 5.0, 15.0, 25.0, 35.0]);
+    assert!((flattened - 0.1).abs() < 1e-12, "{flattened}");
+}
+
+/// Where the rail crosses the seam at that vertex, either name is right and the one it was read by
+/// stands.
+#[test]
+fn a_vertex_where_the_rail_crosses_the_seam_keeps_its_name() {
+    let (vertices, parameters, _) = rail_of(&[0.0, 10.0, 20.0, 30.0]);
+    assert_eq!(vertices, [0, 1, 2, 3]);
+    assert_eq!(parameters, [0.0, 10.0, 20.0, 30.0]);
+
+    let (vertices, parameters, _) = rail_of(&[40.0, 10.0, 20.0, 30.0]);
+    assert_eq!(vertices, [1, 2, 3, 0]);
+    assert_eq!(parameters, [10.0, 20.0, 30.0, 40.0]);
+}
+
+/// So does one of a loop with so few vertices that both beside the wrap are past the chain's middle:
+/// the loop already climbs all the way round from it.
+#[test]
+fn a_wrap_between_two_far_readings_keeps_its_name() {
+    let (vertices, parameters, flattened) = rail_of(&[0.0, 25.0, 35.0]);
+    assert_eq!(vertices, [0, 1, 2]);
+    assert_eq!(parameters, [0.0, 25.0, 35.0]);
+    assert_eq!(flattened, 0.0);
+}
+
+/// A loop refused both ways round names the vertex the rail falls at, whichever way the loop was
+/// walked: 3, where the reading drops from 30 to 12.
+#[test]
+fn a_refused_rail_names_the_vertex_it_falls_at() {
+    let readings = [0.0, 10.0, 30.0, 12.0, 20.0, 38.0];
+    for against_the_climb in [false, true] {
+        let mut vertices: Vec<i32> = (0..6).collect();
+        let mut parameters = readings.to_vec();
+        if against_the_climb {
+            vertices.reverse();
+            parameters.reverse();
+        }
+
+        let gap_loop = GapLoop::new(1, true, vertices, parameters, 0, false, None);
+        let read = gap_fill::senses(&gap_loop, &square(), 0.01);
+        assert!(read.forward.is_none() && read.backward.is_none());
+        assert_eq!(read.offending, 3, "against the climb: {against_the_climb}");
+    }
 }
 
 /// How much material the fill moved, as a magnitude: this rim is convex round its corners and

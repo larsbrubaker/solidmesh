@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use solidmesh_math::Vector3;
 
-use super::band_room::lengths_of;
+use super::band_gap_reading::ReadRoomError;
+use super::band_room::{lengths_of, RoomWithinError};
 use super::band_room_pair_room::room_of_pick;
-use super::band_side_tagging_ends::SideTaggingError;
 use super::seam_edges::FeatureEdgeTest;
 use super::{BandProfile, LevelLineWork, LevelLineWorkPhase, RoomReading, WorkBudget, WorkError};
 
@@ -16,7 +16,7 @@ use super::{BandProfile, LevelLineWork, LevelLineWorkPhase, RoomReading, WorkBud
 ///
 /// A run-out budget is the unread reading (`read` false, room NaN, the phase it ran out in), a chain
 /// edge not on two triangles is a reading of room zero naming that edge, and the caller's
-/// cancellation is the one `Err`.
+/// cancellation and a malformed mesh are the `Err`s.
 #[allow(clippy::too_many_arguments)]
 pub fn read_room_of_pick(
     positions: &[Vector3],
@@ -30,7 +30,7 @@ pub fn read_room_of_pick(
     name_every_candidate_under: f64,
     seam_epsilon: f64,
     sharp_turn_degrees: f64,
-) -> Result<RoomReading, WorkError> {
+) -> Result<RoomReading, ReadRoomError> {
     let _scope = LevelLineWork::begin(Some(Rc::clone(budget)));
     LevelLineWork::enter(LevelLineWorkPhase::Room);
     let pick = room_of_pick(
@@ -59,8 +59,9 @@ pub fn read_room_of_pick(
             work_limit: budget.limit,
             ..RoomReading::default()
         }),
-        Err(SideTaggingError::Work(WorkError::Cancelled)) => Err(WorkError::Cancelled),
-        Err(SideTaggingError::ChainEdge(bad)) => Ok(RoomReading {
+        Err(RoomWithinError::Work(WorkError::Cancelled)) => Err(ReadRoomError::Cancelled),
+        Err(RoomWithinError::Read(bad)) => Err(bad),
+        Err(RoomWithinError::ChainEdge(bad)) => Ok(RoomReading {
             read: true,
             room: 0.0,
             chain_edge_stands_on_two_triangles: false,
@@ -69,7 +70,7 @@ pub fn read_room_of_pick(
             work_limit: budget.limit,
             ..RoomReading::default()
         }),
-        Err(SideTaggingError::Work(WorkError::BudgetExceeded(_))) => Ok(RoomReading {
+        Err(RoomWithinError::Work(WorkError::BudgetExceeded(_))) => Ok(RoomReading {
             read: false,
             room: f64::NAN,
             phase: budget.exhausted_in.get(),

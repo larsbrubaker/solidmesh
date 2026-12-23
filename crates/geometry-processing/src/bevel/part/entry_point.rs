@@ -98,7 +98,7 @@ pub fn bevel_part_with_options(
     cancel: &CancelToken,
     progress: Option<BevelProgressReport>,
 ) -> Result<BevelPartOutcome, BevelPartError> {
-    if request
+    let answer = if request
         .groups
         .iter()
         .any(|group| group.selection_kind == BevelSelectionKind::Point)
@@ -106,5 +106,11 @@ pub fn bevel_part_with_options(
         point_groups::build_part_policy(&request, cancel, progress, options)
     } else {
         prologue::build_edges_policy(&request, cancel, progress, options)
+    };
+    // Whatever was built by then, and a part refused with nothing built: no answer is one the caller
+    // still wants.
+    if cancel.is_cancelled() {
+        return Err(BevelPartError::Cancelled);
     }
+    answer
 }

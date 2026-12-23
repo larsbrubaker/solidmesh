@@ -125,6 +125,18 @@ fn codes(advisories: &[BevelAdvisory]) -> Vec<String> {
     advisories.iter().map(|a| a.code().to_string()).collect()
 }
 
+/// The request recorded in `name`, to ask again with something of it changed.
+pub(crate) fn recorded_part(name: &str) -> BevelPartRequest {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/bevel/part_requests")
+        .join(name);
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|error| panic!("reading {path:?}: {error}"));
+    let recorded: RecordedRequest =
+        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path:?}: {error}"));
+    recorded.request()
+}
+
 /// Every recording's path, sorted, so a run reads them in one order.
 fn recordings() -> Vec<std::path::PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/bevel/part_requests");

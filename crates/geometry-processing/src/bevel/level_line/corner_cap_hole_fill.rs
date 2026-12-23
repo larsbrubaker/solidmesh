@@ -9,10 +9,11 @@
 //! ([`fill_one`], with [`convex_creases_at_the_arc_ends`] and [`in_face_cross_tangent`]) with its
 //! watchers ([`WATCH_CORNER_HOLES`], the build's `WorkBudget::watch_hole_fills`) and its last
 //! failure ([`last_hole_fill_failure`]). The added vertices held within the faces the rows leave
-//! along, and the held patch checked again, are `corner_cap_hold.rs`. Its switch is in
-//! `corner_cap_hole_fill_switch.rs`; its
-//! end hole closed by the one filler (`EndHoleByTheOneFiller`) is in
-//! `corner_cap_hole_fill_end.rs`.
+//! along, and the held patch checked again, are `corner_cap_hold.rs`. The patch between two convex
+//! rounds is laid on their mitre by `corner_mitre_patch.rs`, or built from their rows by
+//! `corner_strip_patch.rs` where a side they run onto is curved or the mitre comes out thin or
+//! turned. Its switch is in `corner_cap_hole_fill_switch.rs`; its end hole closed by the one filler
+//! (`EndHoleByTheOneFiller`) is in `corner_cap_hole_fill_end.rs`.
 
 use indexmap::IndexMap;
 use std::cell::Cell;
@@ -22,9 +23,9 @@ use std::sync::{Arc, Mutex};
 use solidmesh_math::{ieee_math, Vector3};
 
 use super::{
-    corner_cap_hold, corner_fill, corner_mitre_patch, hole_fill, ChainField, CornerCapLastRow,
-    GapFillRefusal, HoleFillFailure, HoleFillResult, HoleFillTriangle, LevelLineMesh,
-    LevelLineMeshError, LevelLineTriangle, LevelLineWork,
+    corner_cap_hold, corner_fill, corner_mitre_patch, corner_strip_patch, hole_fill,
+    plain_readings, ChainField, CornerCapLastRow, GapFillRefusal, HoleFillFailure, HoleFillResult,
+    HoleFillTriangle, LevelLineMesh, LevelLineMeshError, LevelLineTriangle, LevelLineWork,
 };
 
 /// A watcher of every corner hole [`fill_one`] reads: its loop's points, the strip ends on it and
@@ -679,7 +680,22 @@ pub fn fill_one(
         return Ok((GapFillRefusal::FillLeavesThePart, cycle[0]));
     };
     let filled = on_the_ball(filled, &points, &rows);
-    let filled = corner_mitre_patch::on_the_mitre(filled, &points, &rows);
+    // Laid on the two rounds' mitre where the corner is one and the filler's triangles lie well on it;
+    // between their rows where they do not, or where a curved side makes it no mitre; as the filler
+    // laid it everywhere else. Read plainly, no patch is built from the rows.
+    let mitred = corner_mitre_patch::on_the_mitre(&filled, &points, &rows);
+    let from_the_rows = if plain_readings::reads_plainly() {
+        None
+    } else {
+        match &mitred {
+            Some(mitred) => corner_strip_patch::in_place_of(mitred, mesh, cycle, &rows),
+            None => corner_strip_patch::between_the_rows(mesh, cycle, &rows),
+        }
+    };
+    if from_the_rows.is_some() {
+        plain_readings::note_a_refinement();
+    }
+    let filled = from_the_rows.or(mitred).unwrap_or(filled);
 
     let mut index = vec![0; filled.vertices.len()];
     for i in 0..filled.vertices.len() {

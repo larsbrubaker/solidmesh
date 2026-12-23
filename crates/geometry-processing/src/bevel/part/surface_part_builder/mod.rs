@@ -2,10 +2,13 @@
 // solids. The struct, its constructor and the shared helpers live here; each concern is its own
 // file beside it - `settled_pick`, `level_line_memo`, `rim_loops`, `level_line_kernel_handoff`,
 // `level_line_rows`, `level_line` and `level_line_build` (the level-line route, with
-// `cove_round_retry`, its offer for a rim that cannot blend at a cove-to-round corner), `size_that_fits`,
-// `past_the_level_lines_room`, `touching_loops`, `pass_in_two`, `rim_after_its_partner` (a pass
-// built in two where a face rim cannot blend at a cove-to-round corner) and `narrow_the_refusal` (the
-// smallest set of loops a refusal that names nobody belongs to). The passes are split by
+// `cove_round_retry`, its offer for a rim that cannot blend at a cove-to-round corner, and
+// `rims_to_seam`, the rims of a pick owed a seam there), `size_that_fits`,
+// `past_the_level_lines_room`, `ridden_edge_offer` (an open cove nothing else builds, rounded onto the unpicked
+// crease its face narrows to), `touching_loops`, `pass_in_two`, `rim_after_its_partner` (a pass
+// built in two where a face rim cannot blend at a cove-to-round corner), `narrow_the_refusal` (the
+// smallest set of loops a refusal that names nobody belongs to) and `plain_floor` (no group refused, or
+// left with fewer loops, that the plain readings build). The passes are split by
 // responsibility: `build` (the build, the groups built together, the one pass, `say`) and
 // `try_together` (one attempt).
 
@@ -23,13 +26,16 @@ pub(crate) mod narrow_the_refusal;
 pub mod no_group_without_a_row;
 pub(crate) mod pass_in_two;
 pub(crate) mod past_the_level_lines_room;
+mod plain_floor;
 mod prism;
 mod prism_corner;
 mod prism_strip;
 pub(crate) mod rail_profile;
+pub(crate) mod ridden_edge_offer;
 pub mod rim_after_its_partner;
 pub(crate) mod rim_loops;
 mod rim_profile;
+pub mod rims_to_seam;
 pub(crate) mod settled_pick;
 pub(crate) mod size_that_fits;
 mod swept_cut;
@@ -189,6 +195,10 @@ pub struct BevelSurfacePartBuilder {
     /// pick's memo key (`None`: no key) and the size's bits.
     the_legacy_attempts_that_failed: HashSet<(Option<String>, u64)>,
 
+    /// The pass's pick where the level line's last build was of one open chain, for
+    /// `ridden_edge_offer` and the search for a size it rides at.
+    the_open_pick_of_the_pass: Option<ridden_edge_offer::OpenPick>,
+
     /// Set while `the_existing_construction_past_the_level_lines_room` asks the pass again.
     the_level_line_is_set_aside: bool,
 
@@ -206,8 +216,9 @@ pub struct BevelSurfacePartBuilder {
     /// Whether the last level-line build refused because a face rim's rail ran backward next to
     /// one of its cove-to-round corners (`rim_after_its_partner`).
     the_rim_refused_at_its_flips: bool,
-    /// Whether any level-line build of the pass so far did ([`Self::the_rim_refused_at_its_flips`]).
-    a_rim_refused_at_its_flips_in_the_pass: bool,
+    /// Whether any level-line build of the pass so far did ([`Self::the_rim_refused_at_its_flips`]), or
+    /// met a rim owed seams at those corners (`rims_to_seam`), whether or not it took them.
+    a_rim_needed_its_flips_in_the_pass: bool,
 
     /// This pass's loops left alone for touching, each with the loop it touched that stayed and the
     /// sentence it was given - so it is put back once that loop is dropped itself. In the order
@@ -279,11 +290,12 @@ impl BevelSurfacePartBuilder {
             the_refusal_is_a_pinch: false,
             the_legacy_attempts_that_failed: HashSet::new(),
             the_level_line_is_set_aside: false,
+            the_open_pick_of_the_pass: None,
             the_ladder_is_asking: false,
             the_search_clock: None,
             the_band_refused_a_touch: false,
             the_rim_refused_at_its_flips: false,
-            a_rim_refused_at_its_flips_in_the_pass: false,
+            a_rim_needed_its_flips_in_the_pass: false,
             left_alone_for_touching: IndexMap::new(),
             put_back_once: HashSet::new(),
         }

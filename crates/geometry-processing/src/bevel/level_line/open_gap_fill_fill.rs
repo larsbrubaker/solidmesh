@@ -13,6 +13,7 @@ use super::open_gap_fill::{arcs, backwards, is_straight_row, set_ends_site, try_
 use super::open_gap_fill_cut_section::{flat_run_out, lay_beside_a_cut_row};
 use super::open_gap_fill_stations::{rows_where_the_round_needs_them, spokes, with_stations_of};
 use super::open_gap_fill_sunk_arc::{area2, past_an_end, sunk_arc_point};
+use super::ridden_edge_fill::RiddenRows;
 use super::{
     corner_cap_flat_ends, corner_cap_zip_end, corner_fill, end_plane_trim_carry, fill_closure,
     gap_fill, hull_clip, strip_clip, strip_clip_neighbour, BandProfile, ChainField, GapFillRefusal,
@@ -32,6 +33,8 @@ pub struct OpenFillEnds<'a> {
     pub hull_ends: Option<[bool; 2]>,
     /// Which ends are carried on to their section in the end plane.
     pub carried_ends: Option<[bool; 2]>,
+    /// The unpicked creases rows land on (`ridden_edge_fill.rs`); `None` where none is ridden.
+    pub ridden: Option<RiddenRows<'a>>,
     /// The fill is laid where the flow builds.
     pub flowed: bool,
 }
@@ -141,6 +144,7 @@ pub fn fill(
         ends.end_runs.is_none(),
         flat_end_faces(mesh, chain, ends.end_runs),
         stopped_end_controls(mesh, chain, ends.end_runs),
+        ends.ridden,
     )?;
     let past_an_end: Vec<bool> = spokes
         .iter()

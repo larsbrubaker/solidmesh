@@ -104,6 +104,87 @@ pub fn try_mitre_from(
     Ok(None)
 }
 
+/// Two members that end at a corner where the build lays a seam (`WorkBudget::seams_at_the_flips`),
+/// and about where their level lines cross on the face between them.
+struct SeamCrossing {
+    members: [i32; 2],
+    near: Vector3,
+}
+
+/// The crossing at every flip the build lays a seam at, read as if both runs left the corner straight:
+/// the point one's setback from the other's line and the other's from its. Without its vertex the cut
+/// chords the crossing off, and the corner's hole is no longer one a seam fits. The search over a
+/// triangle's samples and starts misses it on a coarse face: where no edge of the face leaves the corner
+/// between the runs, one of them owns only a thin wedge of the triangle there, and from everywhere else
+/// in it the other's far legs read nearer. Empty for a build that lays no seams.
+fn crossings_at_the_seams(
+    mesh: &super::LevelLineMesh,
+    pick: &super::PickField,
+) -> Vec<SeamCrossing> {
+    let Some(budget) =
+        LevelLineWork::current().filter(|budget| budget.seams_at_the_flips.borrow().is_some())
+    else {
+        return Vec::new();
+    };
+    let mut crossings = Vec::new();
+    for &flip in budget.sense_flips_to_cut.borrow().iter() {
+        let corner = mesh.position(flip);
+        // Each member that ends there, with the way it leaves and its setback.
+        let leaving: Vec<(i32, Vector3, f64)> = (pick.members().iter())
+            .filter_map(|&k| {
+                let chain = &pick.chains()[k as usize];
+                let points = chain.points();
+                let n = points.len();
+                let (next, at) = if chain.is_closed || n < 2 {
+                    return None;
+                } else if points[0] == corner {
+                    (points[1], 0)
+                } else if points[n - 1] == corner {
+                    (points[n - 2], n - 1)
+                } else {
+                    return None;
+                };
+                Some((k, (next - corner).get_normal(), chain.setbacks[at]))
+            })
+            .collect();
+        if let [(first, along, setback), (second, other_way, other)] = leaving[..] {
+            let sine = along.cross(other_way).length();
+            // Runs that carry straight on have no crossing.
+            if sine > 1e-6 {
+                crossings.push(SeamCrossing {
+                    members: [first, second],
+                    near: corner + (((along * other) + (other_way * setback)) / sine),
+                });
+            }
+        }
+    }
+    crossings
+}
+
+/// The crossing where it is in the triangle abc, by Newton from where it is about ([`try_mitre_from`]);
+/// `None` where that is off the triangle's plane by a hundredth of its size, or no root is in it.
+fn the_crossing_in(
+    crossing: &SeamCrossing,
+    pick: &super::PickField,
+    [a, b, c]: [Vector3; 3],
+) -> Result<Option<Vector3>, WorkError> {
+    let square = (b - a).cross(c - a);
+    let twice_the_area = square.length_squared();
+    let away = crossing.near - a;
+    let size = ieee_math::max_f64((b - a).length(), (c - a).length());
+    if twice_the_area == 0.0 || away.dot(square).abs() > 0.01 * size * twice_the_area.sqrt() {
+        return Ok(None);
+    }
+
+    let s = away.cross(c - a).dot(square) / twice_the_area;
+    let t = (b - a).cross(away).dot(square) / twice_the_area;
+    let [first, second] = crossing.members.map(|k| &pick.chains()[k as usize]);
+    if !(-0.5..=1.5).contains(&s) || !(-0.5..=1.5).contains(&t) {
+        return Ok(None);
+    }
+    try_mitre_from(first, second, a, b, c, s, t)
+}
+
 /// Inserts every mitre point the candidate triangles hold - where two
 /// chains owning parts of a triangle both read zero and no third member reads lower - and hands
 /// back the candidates with every triangle a split made in place of a divided one (first-seen
@@ -123,6 +204,7 @@ pub fn insert(
     let mut pending: std::collections::VecDeque<i32> = candidates.iter().copied().collect();
     let mut depth = std::collections::HashMap::new();
     let mut seen = candidates;
+    let crossings = crossings_at_the_seams(mesh, pick);
     while let Some(triangle) = pending.pop_front() {
         LevelLineWork::charge(1)?;
         if mesh.is_removed(triangle) {
@@ -176,6 +258,24 @@ pub fn insert(
                 j += 1;
             }
             i += 1;
+        }
+
+        for crossing in &crossings {
+            if pending.len() != before {
+                break;
+            }
+            if let Some(point) = the_crossing_in(crossing, pick, [a, b, c])? {
+                if pick.value_at(point)?.abs() <= snap {
+                    super::refinement_splits_enqueue::insert_on_the_line(
+                        mesh,
+                        triangle,
+                        point,
+                        snap,
+                        &mut pending,
+                        &mut depth,
+                    )?;
+                }
+            }
         }
 
         seen.extend(pending.iter().skip(before).copied());

@@ -20,7 +20,8 @@
 //! did come back at or above the size with nothing unresolved. A pick whose trouble is a side
 //! group of several chains running out of ITSELF cannot be resolved by reading alone, and comes
 //! back with `unresolved` filled and `fits` false for the caller to blame one chain at a time as
-//! it always did.
+//! it always did. So does one whose reading names a piece of a chain, not a chain, by a number the pick
+//! has none for.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -149,6 +150,18 @@ impl PickThatFits {
 
             let named = ChainsThatCannotFit::read(&reading, size);
             unresolved.clear();
+            // The reading cuts a chain at its setback steps and numbers the pieces, so it can name one the
+            // pick has no chain for. That says a piece is too tight and not whose it is: nobody here can be
+            // blamed for it, and the pick is handed back unresolved.
+            let is_a_chain = |local: i32| (0..alive.len() as i32).contains(&local);
+            let named_here = (named.dropped.iter().map(|one| one.chain))
+                .chain(named.unresolved.iter().flatten().copied())
+                .all(is_a_chain);
+            if !named_here {
+                unresolved.push(alive.clone());
+                last = Some(reading);
+                break;
+            }
             for group in &named.unresolved {
                 unresolved.push(group.iter().map(|&local| alive[local as usize]).collect());
             }

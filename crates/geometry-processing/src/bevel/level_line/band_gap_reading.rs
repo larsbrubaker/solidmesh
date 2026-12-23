@@ -15,7 +15,7 @@ use super::level_line_mesh_edits::LevelLineMeshError;
 use super::pick_validation::{self, PickArgumentError};
 use super::seam_edges::FeatureEdgeTest;
 use super::{band_room_read_pick, chain_on_the_mesh};
-use super::{BandProfile, RoomReading, SeamEdges, WorkBudget, WorkError};
+use super::{BandProfile, RoomReading, SeamEdges, WorkBudget};
 
 /// Why a room reading has no reading at all. A refusal or a reading that ran out
 /// of work is a [`RoomReading`]; these are a caller's bug or the caller's own cancel.
@@ -244,8 +244,7 @@ pub fn read_room_of_pick(
             name_every_candidate_under,
             seam_epsilon,
             sharp_turn_degrees,
-        )
-        .map_err(|_: WorkError| ReadRoomError::Cancelled);
+        );
     }
 
     band_room::read_room_of_one(

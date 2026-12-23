@@ -13,6 +13,8 @@ use indexmap::IndexSet;
 use solidmesh_math::{ieee_math, Vector3};
 
 use super::band_gap_reading::room_margin;
+use super::band_gap_reading::ReadRoomError;
+use super::band_room::RoomWithinError;
 use super::band_room::{is_past_an_end_face, present, steady_down};
 use super::band_room_pair_room::approach_is_end_to_end;
 use super::band_room_pair_room::{
@@ -26,6 +28,7 @@ use super::corner_cap_flat_ends::use_flat_ends;
 use super::foreign_edge_regions_filing::Seeds;
 use super::foreign_edge_room::{cluster_at_the_ends, meets_the_chain_at_an_end};
 use super::foreign_edge_room_readings::{room_for, room_from_index, ForeignEdge};
+use super::level_line_mesh_edits::LevelLineMeshError;
 use super::pick_end_bounds::PickEnds;
 use super::seam_edges::FeatureEdgeTest;
 use super::stopped_end_room::{stopped_end_room, StoppedEnd};
@@ -66,7 +69,7 @@ fn spent_now() -> i64 {
 /// pick's ceiling).
 /// `name_every_candidate_under` (NaN for none) keeps every pair that could read under that size,
 /// so the candidates are complete up to it; the room and its source cannot move. A chain edge not
-/// on two triangles is the `ChainEdge` error.
+/// on two triangles is the `ChainEdge` error, and a malformed mesh the `Read` one.
 #[allow(clippy::too_many_arguments)]
 pub fn room_of_pick(
     positions: &[Vector3],
@@ -80,7 +83,7 @@ pub fn room_of_pick(
     seam_epsilon: f64,
     sharp_turn_degrees: f64,
     fillet_segments: i32,
-) -> Result<PickRoom, SideTaggingError> {
+) -> Result<PickRoom, RoomWithinError> {
     room_of_pick_flowing(
         positions,
         indices,
@@ -114,7 +117,7 @@ pub fn room_of_pick_flowing(
     sharp_turn_degrees: f64,
     fillet_segments: i32,
     flow_reaches: Option<&[Rc<ChainField>]>,
-) -> Result<PickRoom, SideTaggingError> {
+) -> Result<PickRoom, RoomWithinError> {
     let is_feature_edge: FeatureEdgeTest = is_feature_edge.unwrap_or_else(|| Rc::new(|_, _| false));
     let mut source = RoomSource::nothing();
     let mut read: Vec<RawReading> = Vec::new();
@@ -168,10 +171,12 @@ pub fn room_of_pick_flowing(
         });
     }
 
-    let mesh = Rc::new(RefCell::new(
-        LevelLineMesh::from_triangles(positions, indices, Some(&tags))
-            .expect("the side tagging gives one tag per triangle"),
-    ));
+    let mesh = match LevelLineMesh::from_triangles(positions, indices, Some(&tags)) {
+        Ok(mesh) => Rc::new(RefCell::new(mesh)),
+        // A cancel is polled for while the mesh is read in.
+        Err(LevelLineMeshError::Work(work)) => return Err(RoomWithinError::Work(work)),
+        Err(other) => return Err(RoomWithinError::Read(ReadRoomError::Mesh(other))),
+    };
 
     let oblique = |k: usize| {
         end_face_sense::oblique_ends(
@@ -318,7 +323,7 @@ pub fn room_of_pick_flowing(
         Some(&seeds),
     );
     if let Some(error) = end_tags_error.into_inner() {
-        return Err(error);
+        return Err(error.into());
     }
 
     let regions = regions?;

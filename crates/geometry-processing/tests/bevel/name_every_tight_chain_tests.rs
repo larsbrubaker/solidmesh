@@ -6,11 +6,11 @@
 use std::collections::HashSet;
 
 use solidmesh::bevel::level_line::band_gap_entry_points::{self, BandGapBuildOptions};
-use solidmesh::bevel::level_line::band_gap_reading::read_room_of_pick;
+use solidmesh::bevel::level_line::band_gap_reading::{read_room_of_pick, ReadRoomError};
 use solidmesh::bevel::level_line::pick_validation;
 use solidmesh::bevel::level_line::{
-    BandGapRefusal, BandProfile, ChainsThatCannotFit, RoomCandidate, RoomReading, RoomReadingKind,
-    RoomSource,
+    BandGapRefusal, BandProfile, ChainsThatCannotFit, LevelLineMeshError, RoomCandidate,
+    RoomReading, RoomReadingKind, RoomSource,
 };
 use solidmesh_math::Vector3;
 
@@ -39,6 +39,39 @@ fn read_room(
         f64::INFINITY,
     )
     .expect("a valid pick")
+}
+
+/// A triangle that repeats a vertex is the caller's mistake, said as an error for several chains as it is
+/// for one.
+#[test]
+fn a_triangle_that_repeats_a_vertex_is_an_error_however_many_chains() {
+    let (positions, mut indices, chains) = several_chains_fixtures::named("A");
+    let feature = feature_edges_over(&positions, &indices, FOLD_DEGREES);
+    let v = indices[0].0;
+    indices.push((v, v, v));
+
+    for count in [1, chains.len()] {
+        let answer = read_room_of_pick(
+            &positions,
+            &indices,
+            &chains[..count],
+            &vec![true; count],
+            Some(feature.clone()),
+            BandProfile::Chamfer,
+            1e-9,
+            None,
+            f64::NAN,
+            0.0,
+            f64::INFINITY,
+        );
+        assert!(
+            matches!(
+                answer,
+                Err(ReadRoomError::Mesh(LevelLineMeshError::RepeatsAVertex(_)))
+            ),
+            "{count} chains: {answer:?}"
+        );
+    }
 }
 
 /// Every pair of chains that touch, not merely the first: three chains where 0-1 and 1-2 meet name

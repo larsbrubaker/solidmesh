@@ -40,6 +40,9 @@ pub struct BuildWithinArgs<'a> {
     /// it: the plain room, so a pick of several chains reads only its flowed room, and refuses
     /// with this one at once where the flow does not hold the size.
     pub handed_in_room: Option<f64>,
+    /// The unpicked creases a chain of one rides (`ridden_edge_band.rs`), the setbacks handed in
+    /// with them already riding; `None` for every other build.
+    pub ridden: Option<&'a super::ridden_edge::RiddenEdges>,
 }
 
 /// How a band gap build leaves without a result: the errors a caller sees. A refusal (the
@@ -242,6 +245,7 @@ pub fn build_unvalidated(
         fillet_segments,
         step_corners: &step_corners,
         handed_in_room,
+        ridden: None,
     };
     match build_within(
         positions,

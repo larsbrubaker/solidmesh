@@ -17,6 +17,7 @@ use solidmesh_math::{ieee_math, Vector3};
 
 use super::end_face_section_row::{section_row, EndRowAsked};
 use super::open_gap_fill_fill::{self, OpenFillEnds};
+use super::ridden_edge_fill::RiddenRows;
 use super::{
     corner_cap_flat_ends, dying_crease_fill, end_face_fill, fillet_arc_rows, gap_fill,
     open_gap_fill_cut_section, open_gap_fill_stations, stopped_end_fill, virtual_rail,
@@ -434,6 +435,8 @@ pub fn extended(q: Vector3, parameter: f64, chain: &ChainField) -> f64 {
 /// Where the rails meet on the crease (`meets_on_the_crease`: a fade, a dying crease, a swallowed
 /// side), a row whose two ends cross one straight run of the chain at different points is drawn
 /// as the skew row instead (`fillet_arc_rows::on_one_straight_run`), so it lies on the round.
+/// A row with an end on one of the `ridden` creases is drawn about that ride's own control point
+/// (`ridden_edge_fill.rs`).
 /// Every vertex minted is appended to `added_vertices`; each spoke charged. `rows_on_the_ray` and
 /// `meets_on_the_crease` are usually `false`.
 #[allow(clippy::too_many_arguments)]
@@ -449,6 +452,7 @@ pub fn arcs(
     meets_on_the_crease: bool,
     flat_end_faces: [bool; 2],
     end_controls: [Option<Vector3>; 2],
+    ridden: Option<RiddenRows>,
 ) -> Result<Vec<Vec<i32>>, super::WorkError> {
     let mut arcs = Vec::new();
     let tie = PARAMETER_TIE_RELATIVE * ieee_math::max_f64(1.0, chain.length);
@@ -534,6 +538,9 @@ pub fn arcs(
             None
         };
         let c = control.unwrap_or(c);
+        let c = ridden
+            .and_then(|ridden| ridden.control_point(p, c, q))
+            .unwrap_or(c);
 
         let mut arc = vec![0; row_length];
         arc[0] = a;

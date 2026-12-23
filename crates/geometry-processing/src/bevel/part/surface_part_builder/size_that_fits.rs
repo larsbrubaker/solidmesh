@@ -10,7 +10,8 @@
 // per-rebuild clocks, the level line's floor) and `out_of_search_time`, and the search's BUILDS -
 // `the_largest_that_builds`, `the_settled_size_confirmed`, `the_whole_pick_confirms`,
 // `whole_pick_builds` and `builds` - each of which asks one attempt (`try_together`) at a smaller
-// size. `Say` (`build`) is what runs them.
+// size, and `the_largest_that_rides`, which asks only for the ride along an unpicked crease
+// (`ridden_edge_offer`). `Say` (`build`) is what runs them.
 
 use std::rc::Rc;
 
@@ -22,7 +23,9 @@ use web_time::Instant;
 
 use super::super::shown_size::the_shown_size;
 use super::build::check;
-use super::{BevelSurfacePartBuilder, RimLoop, SurfacePartBuildError};
+use super::{BevelSurfacePartBuilder, PassAttempt, RimLoop, SurfacePartBuildError};
+use crate::bevel::level_line::level_line_routing;
+use crate::bevel::level_line::plain_readings::{note_nothing, read_plainly};
 
 impl BevelSurfacePartBuilder {
     /// How many halvings a refused group is allowed, which is what bounds
@@ -223,6 +226,8 @@ impl BevelSurfacePartBuilder {
         let mut scratch: Vec<Option<BevelGroupResult>> = vec![None; self.resolutions.len()];
         self.rungs_tried = 0;
 
+        // A size is only offered: nothing its builds refine is in the part.
+        let _noted = note_nothing();
         let mut low = 0.0;
         let mut high = self.size;
         let mut largest: Option<f64> = None;
@@ -238,6 +243,22 @@ impl BevelSurfacePartBuilder {
         } else {
             0.0
         };
+
+        // A cove into a cusp has next to no room beside the crease there, and rounds onto it all the
+        // same. No size near such a room is worth offering, and every rung over it would refuse at
+        // length before it came to the ride: the ride alone is asked. A row with another loop, out of
+        // the pass already, is owed a size that builds that loop too, which the ride says nothing of.
+        if pick.len() == 1
+            && alone.len() == 1
+            && self.the_open_pick_of_the_pass.is_some()
+            && quoted.is_some_and(|quoted| quoted < floor)
+        {
+            let largest =
+                self.the_largest_that_rides(alone, &mut scratch, spent, floor, cancellation_token);
+            self.spend_search_time(spent);
+
+            return largest;
+        }
 
         if let Some(quoted) = quoted.filter(|&quoted| quoted > 0.0 && quoted < self.size) {
             // The quoted room first, since where it builds that one build is the whole search; a
@@ -323,6 +344,57 @@ impl BevelSurfacePartBuilder {
         )
     }
 
+    /// The largest size at which the pass's one open chain rides an unpicked crease
+    /// (`ridden_edge_offer`), by the same halving, or `None` where no size tried does. Every size
+    /// tried is one the row can show, so the one offered is the one that built.
+    fn the_largest_that_rides(
+        &mut self,
+        alone: &[Rc<RimLoop>],
+        scratch: &mut [Option<BevelGroupResult>],
+        spent: Instant,
+        floor: f64,
+        cancellation_token: &CancelToken,
+    ) -> Result<Option<f64>, SurfacePartBuildError> {
+        let (mut low, mut high) = (0.0, self.size);
+        let mut largest = None;
+
+        for _ in 0..Self::HALVINGS_ALLOWED {
+            let trial = the_shown_size((low + high) / 2.0);
+
+            if self.out_of_search_time(spent) || trial < floor || trial <= low {
+                break;
+            }
+
+            check(cancellation_token)?;
+            self.open_a_rung_of(alone.len() as i32);
+            self.the_ladder_is_asking = true;
+            let ridden =
+                self.the_round_that_rides_its_crease(alone, scratch, trial, cancellation_token);
+            self.the_ladder_is_asking = false;
+
+            if ridden?.is_some() {
+                largest = Some(trial);
+                low = trial;
+            } else {
+                high = trial;
+            }
+        }
+
+        Ok(largest)
+    }
+
+    /// Counts one more try of this search and says so under the bar.
+    fn open_a_rung_of(&mut self, loops: i32) {
+        self.rungs_tried += 1;
+        let rung = BevelSizeSearchRung {
+            loops,
+            attempt: self.rungs_tried,
+            attempts: Self::HALVINGS_ALLOWED,
+        };
+        self.bar
+            .open_a_rung(Self::RUNG_SHARE_OF_WHAT_IS_LEFT, Some(rung));
+    }
+
     /// The size a settling READ for these loops, confirmed by
     /// building the whole pick at it and floored to what the row shows - or `None` where it is
     /// not confirmed inside the search budget. The reading is the first guess, and usually the one
@@ -355,6 +427,8 @@ impl BevelSurfacePartBuilder {
         self.rungs_tried = 0;
         let spent = Instant::now();
         self.the_search_clock = Some(spent);
+        // A size is only offered: nothing its builds refine is in the part.
+        let _noted = note_nothing();
         let floor = self.size * Self::SMALLEST_FRACTION_WORTH_TRYING;
 
         self.the_whole_pick_confirms(
@@ -529,20 +603,9 @@ impl BevelSurfacePartBuilder {
 
         while remaining.len() > alone.len() {
             check(cancellation_token)?;
-            self.rungs_tried += 1;
-            let rung = BevelSizeSearchRung {
-                loops: remaining.len() as i32,
-                attempt: self.rungs_tried,
-                attempts: Self::HALVINGS_ALLOWED,
-            };
-            self.bar
-                .open_a_rung(Self::RUNG_SHARE_OF_WHAT_IS_LEFT, Some(rung));
+            self.open_a_rung_of(remaining.len() as i32);
 
-            self.the_ladder_is_asking = true;
-            let attempt =
-                self.try_these_groups_together(&remaining, scratch, trial, cancellation_token);
-            self.the_ladder_is_asking = false;
-            let attempt = attempt?;
+            let attempt = self.a_trial_of(&remaining, scratch, trial, cancellation_token)?;
 
             if attempt.mesh.is_some() {
                 return Ok(true);
@@ -567,8 +630,14 @@ impl BevelSurfacePartBuilder {
                 || self
                     .the_search_clock
                     .is_some_and(|clock| self.out_of_search_time(clock))
-                || self.builds(&blamed, scratch, trial, cancellation_token)?
             {
+                return Ok(false);
+            }
+
+            let plainly = read_plainly();
+            let not_to_blame = self.builds(&blamed, scratch, trial, cancellation_token);
+            drop(plainly);
+            if not_to_blame? {
                 return Ok(false);
             }
 
@@ -589,19 +658,27 @@ impl BevelSurfacePartBuilder {
         cancellation_token: &CancelToken,
     ) -> Result<bool, SurfacePartBuildError> {
         check(cancellation_token)?;
-        self.rungs_tried += 1;
-        let rung = BevelSizeSearchRung {
-            loops: alone.len() as i32,
-            attempt: self.rungs_tried,
-            attempts: Self::HALVINGS_ALLOWED,
-        };
-        self.bar
-            .open_a_rung(Self::RUNG_SHARE_OF_WHAT_IS_LEFT, Some(rung));
+        self.open_a_rung_of(alone.len() as i32);
 
+        let attempt = self.a_trial_of(alone, scratch, trial, cancellation_token)?;
+        Ok(attempt.mesh.is_some())
+    }
+
+    /// One build of these loops at a size that would only be offered, or the stop a test planted in it
+    /// (`level_line_routing::stop_a_size_trial`).
+    fn a_trial_of(
+        &mut self,
+        loops: &[Rc<RimLoop>],
+        scratch: &mut [Option<BevelGroupResult>],
+        trial: f64,
+        cancellation_token: &CancelToken,
+    ) -> Result<PassAttempt, SurfacePartBuildError> {
+        if let Some(at) = level_line_routing::take_what_stops_a_size_trial() {
+            return Err(at.into());
+        }
         self.the_ladder_is_asking = true;
-        let attempt = self.try_these_groups_together(alone, scratch, trial, cancellation_token);
+        let attempt = self.try_these_groups_together(loops, scratch, trial, cancellation_token);
         self.the_ladder_is_asking = false;
-
-        Ok(attempt?.mesh.is_some())
+        attempt
     }
 }

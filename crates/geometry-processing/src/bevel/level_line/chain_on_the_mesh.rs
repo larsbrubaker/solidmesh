@@ -120,9 +120,10 @@ pub fn a_crease_runs_in(
 }
 
 /// The vertices within `reach` of `point` where a picked chain's crease flips between a cove and a
-/// round and a crease runs in, so the chain could be cut there: the narrow trigger of the fallback
-/// that cuts a rim at its flips. A rim refused because a rail ran backward is cut only at the
-/// flips next to where the refusal stands; every other flip stays blended.
+/// round and a crease runs in, so the chain could be cut there. With no bound on `reach` it names
+/// every flip the chains have, which is where a rim is cut to take seams. A rim refused because a rail
+/// ran backward and cut without seams is cut only at the flips next to where the refusal stands; every
+/// other flip stays blended.
 pub fn sense_flips_near(
     positions: &[solidmesh_math::Vector3],
     indices: &[(i32, i32, i32)],

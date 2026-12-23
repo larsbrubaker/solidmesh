@@ -6,7 +6,8 @@
 //! ([`PickField::lies_in_a_stopped_end_plane`]), the point query ([`PickField::evaluate`]) and its
 //! readings, the bounded maximum queries and the field seam ([`ScalarField`], saying it is a
 //! pick's field), the least queries ([`PickField::min_along_segment`],
-//! [`PickField::min_over_triangle`]) and the [`ChainDistanceField`] impl they complete; the swallow
+//! [`PickField::min_over_triangle`], and whether the least over a triangle is at or below a threshold,
+//! [`PickField::triangle_reaches`]) and the [`ChainDistanceField`] impl they complete; the swallow
 //! scale and the `ChainDistanceField`
 //! impl land with their method packages.
 
@@ -526,9 +527,71 @@ impl PickField {
 
         Ok(best)
     }
+
+    /// Whether [`PickField::min_over_triangle`] is at or below `threshold`: the same answer, always,
+    /// for a fraction of the searches. Each member settles the question with bounds before it searches
+    /// ([`ChainField::triangle_reaches`]), and agrees with its own least to the tie tolerance and the
+    /// last bits of the coordinates. So it is asked a margin wider than that to either side
+    /// ([`PickField::reach_margin`]): one member below the threshold less the margin is a "yes", every
+    /// member above the threshold plus it is a "no", and anything nearer is read off the least itself.
+    /// So is a triangle a stopped end's plane may read 0 on, which the member's bound for a triangle
+    /// past the plane does not know.
+    pub fn triangle_reaches(
+        &self,
+        a: Vector3,
+        b: Vector3,
+        c: Vector3,
+        threshold: f64,
+    ) -> Result<bool, WorkError> {
+        let margin = Self::reach_margin([a, b, c], threshold);
+        if margin.is_finite() {
+            let min = Vector3::component_min(Vector3::component_min(a, b), c);
+            let max = Vector3::component_max(Vector3::component_max(a, b), c);
+            let (below, above) = (threshold - margin, threshold + margin);
+            let mut near = false;
+            for &k in &self.members {
+                let chain = &self.chains[k as usize];
+                if chain.nothing_reaches_below(min, max, above) {
+                    continue;
+                }
+                if chain.triangle_reaches(a, b, c, below)? {
+                    return Ok(true);
+                }
+                near = near
+                    || chain.may_read_zero_past_a_stopped_plane([a, b, c], below)
+                    || chain.triangle_reaches(a, b, c, above)?;
+            }
+            if !near {
+                return Ok(false);
+            }
+        }
+
+        Ok(self.min_over_triangle(a, b, c)?.value <= threshold)
+    }
+
+    /// How far from `threshold` a member's own answer over the triangle must stand to settle the pick's:
+    /// four times the tie tolerance, for the ties a chain and the pick each keep, and some forty times
+    /// the rounding of the largest coordinate.
+    fn reach_margin(triangle: [Vector3; 3], threshold: f64) -> f64 {
+        let far = triangle
+            .iter()
+            .flat_map(|p| [p.x.abs(), p.y.abs(), p.z.abs()])
+            .fold(0.0, ieee_math::max_f64);
+        (4.0 * Self::TIE_RELATIVE * (1.0 + threshold.abs())) + (1e-14 * far)
+    }
 }
 
 impl ChainDistanceField for PickField {
+    fn triangle_reaches(
+        &self,
+        a: Vector3,
+        b: Vector3,
+        c: Vector3,
+        threshold: f64,
+    ) -> Result<bool, WorkError> {
+        PickField::triangle_reaches(self, a, b, c, threshold)
+    }
+
     fn min_along_segment(&self, a: Vector3, b: Vector3) -> Result<FieldMinimum, WorkError> {
         PickField::min_along_segment(self, a, b)
     }

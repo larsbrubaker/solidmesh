@@ -33,7 +33,8 @@
 //!   [`ForeignApproach`]) and the growing-crease room ([`GrowingCreaseRuns`]).
 //! - **Fills and ends.** Why a fill was refused ([`GapFillRefusal`]) and its answer
 //!   ([`GapFillResult`]), where two overlapping rounds meet ([`crest_seam_rows`]) and their
-//!   crest build and fill (`band_gap_crest`, `gap_fill_crest`), the hole filler's answer ([`HoleFillResult`]), the flat end-face fill
+//!   crest build and fill (`band_gap_crest`, `gap_fill_crest`), the unpicked crease a cove rides into a
+//!   cusp (`ridden_edge`) with its band and fill (`ridden_edge_band`, `ridden_edge_fill`), the hole filler's answer ([`HoleFillResult`]), the flat end-face fill
 //!   ([`flat_hole_fill`]), the curved end face test ([`curved_end_face`]), a zip rail and its
 //!   two senses ([`ZipRail`], [`GapFillRailSenses`]), the open fill's rail and flat run-out region
 //!   ([`OpenGapFillOpenRail`], [`OpenGapFillFlatRunOutRegion`]), a corner cap's last row
@@ -112,6 +113,8 @@ pub mod corner_fill_pieces;
 pub(crate) mod corner_mitre_patch;
 pub mod corner_rail_strip;
 pub(crate) mod corner_rail_strip_zip;
+pub mod corner_strip_patch;
+pub(crate) mod corner_strip_round;
 pub mod corner_tie_points;
 mod crease_run_out;
 pub mod crest_seam_rows;
@@ -138,7 +141,9 @@ pub mod fill_closure;
 pub mod fillet_arc;
 pub mod fillet_arc_rows;
 pub mod flat_hole_fill;
+pub mod flat_polygon;
 pub mod flip_corner_clip;
+pub mod flip_corner_seam;
 mod foreign_edge_index;
 pub mod foreign_edge_regions;
 pub mod foreign_edge_regions_filing;
@@ -187,6 +192,7 @@ mod pick_field;
 pub(crate) mod pick_that_fits;
 pub mod pick_validation;
 pub mod pinch_ladder_search;
+pub mod plain_readings;
 pub mod point_bevel;
 pub mod point_candidates;
 mod point_field;
@@ -194,6 +200,9 @@ pub mod point_star;
 pub mod rail_stations;
 pub mod refinement_splits;
 pub mod refinement_splits_enqueue;
+pub mod ridden_edge;
+pub mod ridden_edge_band;
+pub mod ridden_edge_fill;
 mod room_candidate;
 mod room_field;
 mod room_reading;

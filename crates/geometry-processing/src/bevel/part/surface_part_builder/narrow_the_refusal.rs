@@ -13,6 +13,7 @@ use solidmesh_mesh::CancelToken;
 
 use super::build::check;
 use super::{BevelSurfacePartBuilder, RimLoop, SurfacePartBuildError};
+use crate::bevel::level_line::plain_readings::read_plainly;
 
 /// What a narrowed refusal comes to: the loops it belongs to and the reason they gave on their own.
 pub struct NarrowedRefusal {
@@ -114,9 +115,9 @@ impl BevelSurfacePartBuilder {
     /// answer. `first` and `about_the_size` are the whole pass's refusal.
     ///
     /// Each question is one attempt (`try_these_groups_together`) at the operation's own size,
-    /// with the settling off so every attempt answers down the path that always has an answer,
-    /// written into scratch rows so nothing of a trial reaches the rows the user reads, and with
-    /// the pass's touch bookkeeping put back afterwards.
+    /// with the settling off so every attempt answers down the path that always has an answer, on the
+    /// plain readings (`plain_readings`), written into scratch rows so nothing of a trial reaches the
+    /// rows the user reads, and with the pass's touch bookkeeping put back afterwards.
     pub(super) fn the_loops_that_still_refuse(
         &mut self,
         contributing: &[Rc<RimLoop>],
@@ -134,6 +135,9 @@ impl BevelSurfacePartBuilder {
         let touch_was_refused = self.the_band_refused_a_touch;
         let left_alone = self.left_alone_for_touching.clone();
         self.the_settling_is_off = true;
+        // Who is to blame is asked plainly: a rim that builds alone only refined would clear itself, and
+        // leave the pick it collides with refused beside it.
+        let plainly = read_plainly();
 
         let mut scratch: Vec<Option<BevelGroupResult>> = vec![None; self.resolutions.len()];
         let size = self.size;
@@ -163,6 +167,7 @@ impl BevelSurfacePartBuilder {
         );
 
         self.the_settling_is_off = settling_was_off;
+        drop(plainly);
         self.the_band_refused_a_touch = touch_was_refused;
         self.left_alone_for_touching = left_alone;
 

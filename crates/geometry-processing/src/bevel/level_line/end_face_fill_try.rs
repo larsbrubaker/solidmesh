@@ -534,6 +534,7 @@ pub fn try_end_faces(
                 None
             },
             flowed: gap.unflowed_room.is_some(),
+            ridden: None,
         },
     )?;
     Ok(Some(if filled.filled() {

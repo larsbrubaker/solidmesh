@@ -139,11 +139,18 @@ pub struct WorkBudget {
     /// `stopped_end_clip::turn_stopped_ends_on` flips it for the budget in force, and a budget
     /// created inside a scope starts on.
     pub stopped_ends_on: Cell<bool>,
+    /// Whether this build takes the plain readings only (`plain_readings`), as the flow that made the
+    /// budget did.
+    pub reads_plainly: bool,
     /// The vertices where this build cuts a chain because its crease flips between a cove and a
-    /// round there (none by default): the fallback a rim takes only at the flips next to where its
-    /// blend could not be built (`chain_on_the_mesh::sense_flips_near`); every other flip stays
-    /// blended.
+    /// round there (none by default): every flip a rim has where it is built with seams
+    /// (`seams_at_the_flips`), and otherwise only the flips next to where its blend could not be built
+    /// (`chain_on_the_mesh::sense_flips_near`), every other flip staying blended.
     pub sense_flips_to_cut: RefCell<Vec<i32>>,
+    /// Set where the holes at those flips are to be closed with a flat seam between the two runs
+    /// (`flip_corner_seam`), and not by the corner caps' faired patch: the flips that got one so far.
+    /// `None` (the default) lays none.
+    pub seams_at_the_flips: RefCell<Option<Vec<i32>>>,
     /// Who watches each corner hole the cap closes with the hole fill for this build (a per-flow
     /// watcher, none by default): the mesh, the fill's
     /// vertices, how many of them are the hole's own points, its triangles and the rows it closed.
@@ -598,7 +605,9 @@ impl WorkBudget {
             square_crease_clips_off: Cell::new(false),
             leaning_crease_clips_off: Cell::new(false),
             stopped_ends_on: Cell::new(super::stopped_end_clip::flow_stopped_ends_on()),
+            reads_plainly: super::plain_readings::flow_reads_plainly(),
             sense_flips_to_cut: RefCell::new(Vec::new()),
+            seams_at_the_flips: RefCell::new(None),
             watch_hole_fills: RefCell::new(None),
             spent: Cell::new(0),
             phase: Cell::new(LevelLineWorkPhase::None),

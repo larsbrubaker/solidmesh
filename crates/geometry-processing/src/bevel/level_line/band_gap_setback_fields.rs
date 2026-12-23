@@ -83,6 +83,21 @@ impl PassSetbacks {
         })
     }
 
+    /// The same readings with chain 0's setbacks `units` per unit of size.
+    pub fn with_units_of_chain_0(&self, units: Vec<f64>) -> PassSetbacks {
+        let mut unit_setbacks = self.unit_setbacks.clone();
+        unit_setbacks[0] = units;
+        PassSetbacks {
+            chain_edges: self.chain_edges.clone(),
+            unit_setbacks,
+            chain_points: self.chain_points.clone(),
+            end_rays: self.end_rays.clone(),
+            end_ray_bounds: self.end_ray_bounds.clone(),
+            closed: self.closed.clone(),
+            sharp_turn_degrees: self.sharp_turn_degrees,
+        }
+    }
+
     /// Chain `k`'s field with setbacks `units` per unit of size, at size `s`.
     pub fn field_from(
         &self,

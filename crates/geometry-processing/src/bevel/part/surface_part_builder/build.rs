@@ -3,9 +3,9 @@
 // on the ORIGINAL working mesh and built in one pass, the loop a refusal names dropped and the rest
 // tried again (or, where it names none, the smallest set that still refuses: `narrow_the_refusal`),
 // and one refusal written against the loops it belongs to (`say`). One attempt is
-// `try_together`; a pass the sections split is built in two by `pass_in_two`; the sizes a refused
-// row offers are found by `size_that_fits`. The part's prologue (`prologue`) calls
-// [`BevelSurfacePartBuilder::build`].
+// `try_together`; the floor under a pass that lost a group or a loop is `plain_floor`; a pass the
+// sections split is built in two by `pass_in_two`; the sizes a refused row offers are found by
+// `size_that_fits`. The part's prologue (`prologue`) calls [`BevelSurfacePartBuilder::build`].
 //
 // The build reads STOPPED ends: a round on one piece of a faceted curve stops at that piece's
 // ends, cut flat with its whole profile, and the unpicked neighbours stay sharp. The kernel keeps
@@ -16,13 +16,15 @@
 // same setting. The scope is synchronous (nothing in `build` waits), so it never spans another
 // task's work on the executor. The builder's routing (`BevelRouting`) is read where each choice is
 // made, and its two corner cap switches are held for a pass the same way
-// (`build_the_groups_together`, `hold_corner_cap_switches`).
+// (`the_groups_as_they_come`, `hold_corner_cap_switches`).
 
 use std::rc::Rc;
 
 use super::no_group_without_a_row::refuse_the_groups_with_no_row;
 use crate::bevel::bevel_advisory_codes;
+use crate::bevel::level_line::band_gap::BandGapBuildError;
 use crate::bevel::level_line::corner_cap_hole_fill_switch::hold_corner_cap_switches;
+use crate::bevel::level_line::level_line_routing::PlantedStop;
 use crate::bevel::level_line::{turn_stopped_ends_on, WorkError};
 use crate::bevel::part::{BevelProgress, BevelProgressPhase};
 use crate::bevel::{
@@ -79,6 +81,32 @@ impl From<solidmesh_mesh::Cancelled> for SurfacePartBuildError {
     }
 }
 
+impl From<PlantedStop> for SurfacePartBuildError {
+    fn from(at: PlantedStop) -> Self {
+        match at {
+            PlantedStop::Fault => SurfacePartBuildError::LevelLine(LevelLineRouteError::Build(
+                BandGapBuildError::Defect("planted".to_string()),
+            )),
+            PlantedStop::Cancelled => SurfacePartBuildError::Cancelled,
+        }
+    }
+}
+
+/// What a build tried over an answer already in hand came to; `None` where a fault stopped it, which
+/// leaves that answer standing. Only a cancel is passed on. The kernel's steps each have an error for
+/// one, which can come wrapped in the step's, so the token says whether an error is a cancel.
+pub(super) fn unless_a_fault<T>(
+    answer: Result<T, SurfacePartBuildError>,
+    cancellation_token: &CancelToken,
+) -> Result<Option<T>, SurfacePartBuildError> {
+    match answer {
+        Ok(answer) => Ok(Some(answer)),
+        Err(SurfacePartBuildError::Cancelled) => Err(SurfacePartBuildError::Cancelled),
+        Err(_) if cancellation_token.is_cancelled() => Err(SurfacePartBuildError::Cancelled),
+        Err(_) => Ok(None),
+    }
+}
+
 /// `Err(Cancelled)` once the rebuild has been cancelled.
 pub(super) fn check(cancellation_token: &CancelToken) -> Result<(), SurfacePartBuildError> {
     if cancellation_token.is_cancelled() {
@@ -92,8 +120,20 @@ impl BevelSurfacePartBuilder {
     /// What this part comes to in the surface construction - the mesh its
     /// buildable chains rewrote, and a row per group saying what became of it. Nothing in it
     /// reaches the boolean kernel. Synchronous: nothing in it waits, and the cancellation token
-    /// is polled between the passes and inside the long-running walkback and stitch.
+    /// is polled between the passes and inside the long-running walkback and stitch. Once it is
+    /// cancelled nothing but [`SurfacePartBuildError::Cancelled`] comes back, whatever was built by then
+    /// and whatever the step it was seen in made of it.
     pub fn build(
+        &mut self,
+        cancellation_token: &CancelToken,
+    ) -> Result<BevelPartOutcome, SurfacePartBuildError> {
+        let answer = self.build_unless_cancelled(cancellation_token);
+        check(cancellation_token)?;
+        answer
+    }
+
+    /// The body of [`Self::build`], whose answer is not to be used where the token is cancelled.
+    fn build_unless_cancelled(
         &mut self,
         cancellation_token: &CancelToken,
     ) -> Result<BevelPartOutcome, SurfacePartBuildError> {
@@ -180,8 +220,9 @@ impl BevelSurfacePartBuilder {
     /// rather than refusing the whole pick together. With the sections on, a pass whose plans the
     /// router splits is built IN TWO (`pass_in_two`); off, or where the split is empty or
     /// everybody, this is one pass. `building` are the groups that resolved, as indices into this
-    /// part's own lists; `results` the row per group, filled in for every group it touches.
-    pub fn build_the_groups_together(
+    /// part's own lists; `results` the row per group, filled in for every group it touches. Asked by
+    /// `plain_floor`, which holds the answer to what the plain readings build.
+    pub(super) fn the_groups_as_they_come(
         &mut self,
         building: &[i32],
         results: &mut [Option<BevelGroupResult>],
@@ -239,13 +280,14 @@ impl BevelSurfacePartBuilder {
         }
 
         // What blends today keeps its look: the pass is built as it always was, and only where
-        // that refuses a group while a face rim could not blend at a cove-to-round corner
-        // beside groups that are not face rims is it built again in two, the face rims second
-        // (`rim_after_its_partner`) - and that answer taken only where it refuses fewer groups.
+        // that refuses a group while a face rim could not blend, or not cleanly, at a cove-to-round
+        // corner beside groups that are not face rims is it built again in two, the face rims second
+        // (`rim_after_its_partner`) - and that answer taken only where it refuses fewer groups, a fault
+        // on the way being no answer.
         let picked = contributing.clone();
         let rows_before = results.to_vec();
         let loops_before = refused_loops.clone();
-        self.a_rim_refused_at_its_flips_in_the_pass = false;
+        self.a_rim_needed_its_flips_in_the_pass = false;
         let built = self.the_one_pass(
             &mut contributing,
             results,
@@ -285,7 +327,7 @@ impl BevelSurfacePartBuilder {
                 .filter(|&&index| rows[index as usize].as_ref().is_none_or(|row| row.failed()))
                 .count()
         };
-        if !self.a_rim_refused_at_its_flips_in_the_pass || refused(results) == 0 {
+        if !self.a_rim_needed_its_flips_in_the_pass || refused(results) == 0 {
             return Ok(built);
         }
 
@@ -296,9 +338,12 @@ impl BevelSurfacePartBuilder {
             &mut rows_in_two,
             &mut loops_in_two,
             cancellation_token,
-        )?;
+        );
+        let in_two = unless_a_fault(in_two, cancellation_token)?;
         match in_two {
-            TheRimAfterItsPartner::Built(in_two) if refused(&rows_in_two) < refused(results) => {
+            Some(TheRimAfterItsPartner::Built(in_two))
+                if refused(&rows_in_two) < refused(results) =>
+            {
                 results.clone_from_slice(&rows_in_two);
                 Ok(in_two.map(|mesh| *mesh))
             }

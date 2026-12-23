@@ -42,13 +42,19 @@ fn four_upright_edges_filleted() -> BevelPartRequest {
 }
 
 /// Clears the budget watch when dropped, so a failed assertion leaves no watch on the thread.
-struct WatchInstalled;
+pub(super) struct WatchInstalled;
 
 impl WatchInstalled {
     /// Turns the clock-driven reports off for every allowance the build makes.
     fn throttle_off() -> Self {
-        routing::set_watch_budget(Some(Rc::new(|budget: &Rc<WorkBudget>| {
-            budget.report_throttle_ms.set(i64::MAX)
+        Self::throttle_at(i64::MAX)
+    }
+
+    /// Has every allowance the build makes wait this many milliseconds between reports: 0 reports at
+    /// every cancellation check, whatever the clock says.
+    pub(super) fn throttle_at(milliseconds: i64) -> Self {
+        routing::set_watch_budget(Some(Rc::new(move |budget: &Rc<WorkBudget>| {
+            budget.report_throttle_ms.set(milliseconds)
         })));
         WatchInstalled
     }

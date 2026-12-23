@@ -5,6 +5,6 @@
 "groups":[{"SelectionKind":"FaceGroup","AnchorMidpoint":{"X":-18.999999046325684,"Y":-46.5,"Z":20.0},"AnchorDirection":{"X":-3.8146972656247223e-7,"Y":-0.9999999999999272,"Z":-0.0},"AnchorNormal0":{"X":0.0,"Y":0.0,"Z":1.0},"AnchorPlaneDistance0":20.0,"AnchorNormal1":{"X":-0.999999999875698,"Y":3.8146972651508253e-7,"Z":0.000015762571455108147},"AnchorPlaneDistance1":19.000296557050767,"SourceItemID":"ff82a1e4-9e33-4aeb-b743-68e7adf83c37","CurveToleranceDegrees":10.0,"FlatAngleDegrees":10.0}],
 "size":2.0,"segments":8,"profile_is_round":true,"bend_threshold_degrees":10.0,
 "routing":[true,false,true,true],
-"expected_mesh":{"vertices":2151,"faces":4302,"digest":"9770face1fd2fd63"},
+"expected_mesh":{"vertices":2134,"faces":4268,"digest":"f54213d3afee26a1"},
 "expected_rows":[{"failure":null,"warnings":[],"loop_failures":0}],
 "expected_advisories":["SourceMeshHadThinSlivers"]}

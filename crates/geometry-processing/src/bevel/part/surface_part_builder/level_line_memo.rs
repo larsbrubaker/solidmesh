@@ -15,8 +15,8 @@ pub const THE_ROUTES_SNAP: f64 = 1e-9;
 impl BevelSurfacePartBuilder {
     /// The one string a pick's findings are remembered against - the working
     /// mesh's content, the chains and their closedness, the profile, the snap every reading on
-    /// this route is taken at ([`THE_ROUTES_SNAP`] is the default), the sharp turn and whether
-    /// stopped ends are on.
+    /// this route is taken at ([`THE_ROUTES_SNAP`] is the default), the sharp turn, whether
+    /// stopped ends are on and whether the build reads plainly.
     ///
     /// The mesh enters as EVERY position and EVERY face index, hashed to 64 bits
     /// ([`BevelPickMemo::the_stamp_of`]), so the same part rebuilt hits and a part whose source
@@ -31,9 +31,10 @@ impl BevelSurfacePartBuilder {
         snap: f64,
     ) -> String {
         // The sharp-turn angle is in the key because it moves the room: a mitred corner reads wider.
-        // So do stopped ends, while a caller can turn them on (`turn_stopped_ends_on`).
+        // So do stopped ends, while a caller can turn them on (`turn_stopped_ends_on`). And a size that
+        // built refined says nothing of a plain build (`plain_readings`).
         format!(
-            "{}|{}|{}|{}|{}{}",
+            "{}|{}|{}|{}|{}{}{}",
             self.the_stamp(),
             profile_name(profile),
             format_f64(snap),
@@ -41,6 +42,11 @@ impl BevelSurfacePartBuilder {
             Self::the_key_of(chains, closed),
             if crate::bevel::level_line::flow_stopped_ends_on() {
                 "|stopped"
+            } else {
+                ""
+            },
+            if crate::bevel::level_line::plain_readings::flow_reads_plainly() {
+                "|plain"
             } else {
                 ""
             }

@@ -29,6 +29,7 @@ impl BevelSurfacePartBuilder {
     pub fn forget_the_last_refusals_reading(&mut self) {
         self.the_picks_own_reading = (None, RoomReadingKind::None);
         self.the_refusal_is_a_pinch = false;
+        self.the_open_pick_of_the_pass = None;
 
         // A pass that never reaches the band (its pick does not link, say) must not act on the
         // last one's.
