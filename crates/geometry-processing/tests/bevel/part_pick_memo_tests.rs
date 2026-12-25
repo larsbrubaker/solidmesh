@@ -8,7 +8,7 @@ use std::sync::Arc;
 use solidmesh::bevel::level_line::{ChainCannotFit, RoomReading, RoomReadingKind, RoomSource};
 use solidmesh::bevel::part::pick_memo::zero_room_source;
 use solidmesh::bevel::part::{BevelPickMemo, SettledPick};
-use solidmesh_math::Vector3Float;
+use solidmesh_math::{Color, Vector3Float};
 use solidmesh_mesh::solids::platonic_solids::create_cube;
 use solidmesh_mesh::{Face, Mesh};
 const STAMP: u64 = 7;
@@ -34,7 +34,7 @@ fn try_the_room(memo: &BevelPickMemo, key: &str, size: Option<f64>) -> Option<Op
     memo.try_the_room(key, size)
 }
 
-/// A mesh of four thousand vertices, which is where the sampled hash's stride exceeds one.
+/// A mesh of four thousand vertices, big enough that an edit to one is a small part of it.
 fn a_big_mesh() -> Mesh {
     let mut mesh = Mesh::new();
 
@@ -241,28 +241,41 @@ fn a_settling_carried_to_the_survivors_is_not_counted_as_work() {
     assert!(memo.the_settling_to_reuse("survivors", 1.0).is_some());
 }
 
-/// The stamp sees an edit the sampled hash cannot: the defect that made this memo hand a part its
+/// The stamp sees one moved vertex of a big mesh: a stamp that missed it would hand the part its
 /// PRE-EDIT room for the rest of the operation's life.
 #[test]
-fn the_stamp_sees_an_edit_the_sampled_hash_cannot() {
+fn the_stamp_sees_one_moved_vertex_of_a_big_mesh() {
     let before = a_big_mesh();
     let mut after = a_big_mesh();
 
-    // Index 1 is stepped over by a stride of four (4000 vertices), and no face index moves, so
-    // nothing the sampled hash looks at has changed.
+    // No face index moves, so the vertex's own position is all there is to see.
     after.vertices[1] = Vector3Float::new(99.0, 99.0, 99.0);
-
-    assert_eq!(
-        after.get_long_hash_code(),
-        before.get_long_hash_code(),
-        "the sampled hash was expected to MISS this edit - without that this test witnesses nothing"
-    );
 
     assert_ne!(
         BevelPickMemo::the_stamp_of(&after),
         BevelPickMemo::the_stamp_of(&before),
         "the memo would hand this part the room read before the edit for the rest of its life"
     );
+}
+
+/// Why the memo keeps a stamp of its own: a repaint leaves the shape, and so the room, as it was,
+/// but changes the mesh's hash, which would have every room read again.
+#[test]
+fn a_repaint_keeps_the_stamp_and_changes_the_meshs_hash() {
+    let plain = a_big_mesh();
+    let mut painted = a_big_mesh();
+    painted.face_colors = Some(vec![Color::new(200, 30, 30, 255); painted.faces.len()]);
+    let mut one_face_repainted = painted.clone();
+    one_face_repainted.face_colors.as_mut().unwrap()[1] = Color::new(30, 30, 200, 255);
+
+    for (before, after) in [(&plain, &painted), (&painted, &one_face_repainted)] {
+        assert_eq!(
+            BevelPickMemo::the_stamp_of(after),
+            BevelPickMemo::the_stamp_of(before),
+            "a repaint does not change the room"
+        );
+        assert_ne!(after.get_long_hash_code(), before.get_long_hash_code());
+    }
 }
 
 /// A pinch refusal lowers what a SETTLED pick is re-used at too.
