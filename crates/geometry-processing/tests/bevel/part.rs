@@ -45,6 +45,8 @@ pub(crate) mod part_refusal_place_tests;
 pub(crate) mod part_replay_tests;
 #[path = "part/part_ridden_crease_tests.rs"]
 pub(crate) mod part_ridden_crease_tests;
+#[path = "part/part_ridden_strip_shape_tests.rs"]
+mod part_ridden_strip_shape_tests;
 #[path = "part_self_intersection_check_tests.rs"]
 pub(crate) mod part_self_intersection_check_tests;
 #[path = "part/part_slot_boss_tests.rs"]

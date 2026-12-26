@@ -9,7 +9,7 @@ use solidmesh::bevel::level_line::band_gap_entry_points::BandGapBuildOptions;
 use solidmesh::bevel::level_line::ridden_edge::{
     could_ride, height_on_the_wall, RiddenEdgeInput, RiddenEdges,
 };
-use solidmesh::bevel::level_line::ridden_edge_band::{rides_a_whole_strip, RideReading};
+use solidmesh::bevel::level_line::ridden_edge_band::{rides_a_narrow_strip, RideReading};
 use solidmesh::bevel::level_line::seam_edges::FeatureEdgeTest;
 use solidmesh::bevel::level_line::{
     chain_on_the_mesh, ridden_edge_fill, turn_stopped_ends_on, BandProfile, ChainField,
@@ -261,7 +261,7 @@ fn a_far_edge_inside_the_allowance_at_its_cusp_is_still_ridden() {
 
     let found = ridden(&part.positions, &part.indices, &part.root, 3.0, allowance)
         .expect("the strip's far edge is ridden");
-    assert!(found.whole && found.opens);
+    assert!(found.opens);
     assert_eq!(found.ends, [true, true]);
     assert_eq!(found.creases[0].vertices, part.edge);
 }
@@ -300,7 +300,7 @@ fn a_ribbon_sharing_the_chains_ends_is_not_ridden() {
 /// and is not a pick of the whole edge: neither the offer made before the plain build nor the reading
 /// it is made with takes it.
 #[test]
-fn half_a_root_beside_a_strip_is_not_ridden_whole() {
+fn half_a_root_beside_a_strip_is_not_offered_the_ride() {
     let part = HubOnASlab::strip(1.5).build();
     // As the app's build has it: an end partway along the root can then stop flat, and half a root ride.
     let _stopped_ends = turn_stopped_ends_on();
@@ -314,7 +314,7 @@ fn half_a_root_beside_a_strip_is_not_ridden_whole() {
         let (positions, indices) = (part.positions.clone(), part.indices.clone());
         let is_feature_edge: FeatureEdgeTest =
             Rc::new(move |a, b| turns(&positions, &indices, a, b));
-        let whole = rides_a_whole_strip(
+        let offered = rides_a_narrow_strip(
             &part.positions,
             &part.indices,
             chain,
@@ -335,7 +335,7 @@ fn half_a_root_beside_a_strip_is_not_ridden_whole() {
             RideReading::PastTheAllowance,
         )
         .expect("the ride ran");
-        (whole, ridden.is_some())
+        (offered, ridden.is_some())
     };
     assert_eq!(asked(&part.root), (true, true));
     assert_eq!(asked(&part.root[..=middle]), (false, false));

@@ -26,7 +26,7 @@ use crate::level_line_fixture::LevelLineFixture;
 /// The sides of every hub here.
 const SIDES: usize = 128;
 
-fn round_it(mesh: Mesh, picks: Vec<BevelEdgeGroup>, size: f64) -> BevelPartOutcome {
+pub(super) fn round_it(mesh: Mesh, picks: Vec<BevelEdgeGroup>, size: f64) -> BevelPartOutcome {
     // The search for a size that fits runs to its end, however slow the machine.
     round_it_searching(mesh, picks, size, 600_000)
 }
@@ -49,7 +49,7 @@ fn round_it_searching(
         .unwrap_or_else(|error| panic!("the build ran: {error}"))
 }
 
-fn as_it_stands(p: Vector3) -> Vector3 {
+pub(super) fn as_it_stands(p: Vector3) -> Vector3 {
     p
 }
 
@@ -65,7 +65,7 @@ fn whole_root(part: &HubOnASlab, size: f64) -> BevelPartOutcome {
 }
 
 /// The part of an answer refused nowhere: closed, and not crossing itself.
-fn sound(outcome: BevelPartOutcome) -> Mesh {
+pub(super) fn sound(outcome: BevelPartOutcome) -> Mesh {
     for row in outcome.group_results.iter().flatten() {
         assert!(
             row.failure.is_none() && row.loop_failures.is_none(),
@@ -126,7 +126,12 @@ fn assert_shape(owed: &RiddenCove, mesh: &Mesh, built: &BuiltHub) {
 }
 
 /// [`assert_shape`] with no corner as far off as `corners_within`.
-fn assert_shape_within(owed: &RiddenCove, mesh: &Mesh, built: &BuiltHub, corners_within: f64) {
+pub(super) fn assert_shape_within(
+    owed: &RiddenCove,
+    mesh: &Mesh,
+    built: &BuiltHub,
+    corners_within: f64,
+) {
     let measured = owed.measure(mesh, &built.edge_segments());
     let spans = spans(owed);
     println!("size {}, spans {spans}: {measured:?}", owed.radius);
@@ -269,19 +274,19 @@ fn a_leaning_hub_rounds_to_its_own_angle() {
     }
 }
 
-fn owed_beside_a_strip(part: &HubOnASlab, width: f64, size: f64) -> RiddenCove {
+pub(super) fn owed_beside_a_strip(part: &HubOnASlab, width: f64, size: f64) -> RiddenCove {
     RiddenCove {
         nose: Some(40.0 + width),
         ..owed(part, size)
     }
 }
 
-fn it_rode() -> bool {
+pub(super) fn it_rode() -> bool {
     routing::last_route().is_some_and(|route| route.contains("rides an unpicked crease"))
 }
 
 /// Every vertex of the slab's top edge is in the part, to the last bit.
-fn assert_the_edge_is_where_it_was(built: &BuiltHub, mesh: &Mesh) {
+pub(super) fn assert_the_edge_is_where_it_was(built: &BuiltHub, mesh: &Mesh) {
     let bits = |v: Vector3Float| [v.x, v.y, v.z].map(|c| (c + 0.0).to_bits());
     let there: HashSet<[u32; 3]> = mesh.vertices.iter().map(|&v| bits(v)).collect();
     for &v in &built.edge {
@@ -306,6 +311,53 @@ fn a_strip_narrower_than_the_round_keeps_its_far_edge() {
     }
 }
 
+/// A slab whose top is wide enough for the round partway along the root and narrows to the cusps: the
+/// round lands on the slab's edge where the top is narrower than its setback and on the top where it
+/// is not, and the edge stays sharp and where it was all the way.
+#[test]
+fn a_strip_wider_than_the_round_mid_way_keeps_its_far_edge() {
+    for (width, size) in [(1.5, 1.4), (1.5, 0.45), (3.5, 3.0), (6.0, 5.0)] {
+        let part = HubOnASlab::strip(width);
+        let built = part.build();
+        let mesh = sound(whole_root(&part, size));
+        assert!(it_rode(), "{:?}", routing::last_route());
+        assert_the_edge_is_where_it_was(&built, &mesh);
+        // The corners measure up to 0.0243 off (3.5 at 3, where one row runs aslant), a plain round's of
+        // that size on the wide slab 0.035.
+        let owed = owed_beside_a_strip(&part, width, size);
+        assert_shape_within(&owed, &mesh, &built, 0.026);
+    }
+}
+
+/// The round does not jump as its size passes the strip's width, from landing on the top partway along
+/// to landing on the edge the whole way: each of the two is the shape owed at the other's size too.
+#[test]
+fn a_round_passing_a_strips_width_does_not_jump() {
+    let part = HubOnASlab::strip(1.5);
+    let built = part.build();
+    let sizes = [1.49, 1.51];
+    let rounds = sizes.map(|size| {
+        let mesh = sound(whole_root(&part, size));
+        assert!(it_rode(), "{:?}", routing::last_route());
+        assert_the_edge_is_where_it_was(&built, &mesh);
+        mesh
+    });
+    for (k, mesh) in rounds.iter().enumerate() {
+        for size in sizes {
+            let owed = owed_beside_a_strip(&part, 1.5, size);
+            let off = owed_beside_a_strip(&part, 1.5, sizes[k])
+                .facets(mesh)
+                .iter()
+                .flatten()
+                .map(|&p| owed.off(p).abs())
+                .fold(0.0, f64::max);
+            // An even row's corners are 0.0121 off, and the two shapes 0.02 of radius apart.
+            println!("built at {}, against {size}: {off}", sizes[k]);
+            assert!(off < 0.025, "built at {}, against {size}: {off}", sizes[k]);
+        }
+    }
+}
+
 /// The same strip on a part turned over, where its faces are square to each other only to single
 /// precision.
 #[test]
@@ -320,46 +372,53 @@ fn a_strips_far_edge_stays_however_the_part_stands() {
     ];
     let to = Vector3::new(17.0, -9.0, 4.0);
     let place = |p: Vector3| (axes[0] * p.x) + (axes[1] * p.y) + (axes[2] * p.z) + to;
-    let pick = built.pick(20, BevelSelectionKind::TangentChain, place);
-    let mesh = sound(round_it(built.mesh(place, false), vec![pick], 3.0));
-    let vertices: Vec<f64> = mesh
-        .vertices
-        .iter()
-        .flat_map(|&v| {
-            let p = Vector3::from_vector3_float(v) - to;
-            axes.map(|axis| p.dot(axis))
-        })
-        .collect();
-    let faces: Vec<i32> = mesh.faces.iter().flat_map(|f| [f.v0, f.v1, f.v2]).collect();
-    let back = Mesh::from_arrays(&vertices, &faces);
-    assert_shape(&owed_beside_a_strip(&part, 1.5, 3.0), &back, &built);
+    for size in [1.4, 3.0] {
+        let pick = built.pick(20, BevelSelectionKind::TangentChain, place);
+        let mesh = sound(round_it(built.mesh(place, false), vec![pick], size));
+        assert!(it_rode(), "{:?}", routing::last_route());
+        let vertices: Vec<f64> = mesh
+            .vertices
+            .iter()
+            .flat_map(|&v| {
+                let p = Vector3::from_vector3_float(v) - to;
+                axes.map(|axis| p.dot(axis))
+            })
+            .collect();
+        let faces: Vec<i32> = mesh.faces.iter().flat_map(|f| [f.v0, f.v1, f.v2]).collect();
+        let back = Mesh::from_arrays(&vertices, &faces);
+        assert_shape(&owed_beside_a_strip(&part, 1.5, size), &back, &built);
+    }
 }
 
 /// A ride that fails beside a strip leaves the pick the part it has without it: nothing that built is
-/// refused, and the bar never goes back for the build that follows.
+/// refused, and the bar never goes back for the build that follows. The two digests were recorded from the
+/// library as it was before it offered a ride beside a strip at all (d74deef).
 #[test]
 fn a_ride_that_fails_beside_a_strip_leaves_the_part_it_had() {
     let built = HubOnASlab::strip(1.5).build();
-    let pick = built.pick(32, BevelSelectionKind::TangentChain, as_it_stands);
-    let mesh = Arc::new(built.mesh(as_it_stands, false));
-    let told = Arc::new(Mutex::new(Vec::new()));
-    let hears = told.clone();
-    let progress: BevelProgressReport = Arc::new(move |ratio: f64, _: &BevelProgress| {
-        hears.lock().expect("no report panics").push(ratio);
-    });
-    let _watch = WatchInstalled::throttle_at(0);
-    routing::fail_the_ride(true);
-    let outcome = bevel_part_with_options(
-        BevelPartRequest::new(Some(mesh), vec![pick], 3.0, 8, true, 20.0),
-        BevelOptions::default(),
-        &CancelToken::new(),
-        Some(progress),
-    );
-    routing::fail_the_ride(false);
-    assert_eq!(routing::last_route().as_deref(), Some("level-line"));
-    sound(outcome.expect("the build ran"));
-    let told = told.lock().expect("no report panics");
-    assert!(told.len() > 10 && told.is_sorted(), "{told:?}");
+    for (size, expected) in [(1.4, "8c231bcb52c8ed2b"), (3.0, "a2009e9cc68e4347")] {
+        let pick = built.pick(32, BevelSelectionKind::TangentChain, as_it_stands);
+        let mesh = Arc::new(built.mesh(as_it_stands, false));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let hears = told.clone();
+        let progress: BevelProgressReport = Arc::new(move |ratio: f64, _: &BevelProgress| {
+            hears.lock().expect("no report panics").push(ratio);
+        });
+        let _watch = WatchInstalled::throttle_at(0);
+        routing::fail_the_ride(true);
+        let outcome = bevel_part_with_options(
+            BevelPartRequest::new(Some(mesh), vec![pick], size, 8, true, 20.0),
+            BevelOptions::default(),
+            &CancelToken::new(),
+            Some(progress),
+        );
+        routing::fail_the_ride(false);
+        assert_eq!(routing::last_route().as_deref(), Some("level-line"));
+        let mesh = sound(outcome.expect("the build ran"));
+        assert_eq!(digest(&mesh), expected, "size {size}");
+        let told = told.lock().expect("no report panics");
+        assert!(told.len() > 10 && told.is_sorted(), "{told:?}");
+    }
 }
 
 /// A strip ridden at no size asked for is offered one it rides at.
@@ -444,18 +503,24 @@ fn part_of_a_root_picked_from_a_cusp_builds_as_before() {
 #[test]
 fn a_strip_beside_a_leaning_hub_keeps_its_far_edge() {
     // Leaning in, one row of the round runs aslant from the wall to the next corner of the edge, so its
-    // corners cut in under the round: 0.0503 is the most measured, and an even row's 0.013. A plain
-    // round of this size on the same hub is up to 0.028 off.
-    for (lean, corners_within) in [(0.15, 0.055), (-0.15, 0.02)] {
+    // corners cut in under the round: 0.0503 is the most measured at 3 and 0.0317 where the top is wider
+    // than the round partway along, and an even row's 0.013. A plain round of size 3 on the same hub is
+    // up to 0.028 off.
+    for (lean, size, corners_within) in [
+        (0.15, 3.0, 0.055),
+        (0.15, 1.6275, 0.035),
+        (-0.15, 3.0, 0.02),
+        (-0.15, 1.2, 0.02),
+    ] {
         let part = HubOnASlab {
             lean,
             ..HubOnASlab::strip(1.5)
         };
         let built = part.build();
-        let mesh = sound(whole_root(&part, 3.0));
+        let mesh = sound(whole_root(&part, size));
         assert!(it_rode(), "{:?}", routing::last_route());
         assert_the_edge_is_where_it_was(&built, &mesh);
-        let owed = owed_beside_a_strip(&part, 1.5, 3.0);
+        let owed = owed_beside_a_strip(&part, 1.5, size);
         assert_shape_within(&owed, &mesh, &built, corners_within);
     }
 }
@@ -545,8 +610,11 @@ fn a_strip_with_a_gentle_far_edge_is_flowed_over() {
         BevelSelectionKind::TangentChain,
         spread,
     );
-    sound(round_it(built.mesh(spread, false), vec![pick], 3.0));
-    assert!(!it_rode(), "{:?}", routing::last_route());
+    for size in [1.4, 3.0] {
+        let mesh = built.mesh(spread, false);
+        sound(round_it(mesh, vec![pick.clone()], size));
+        assert!(!it_rode(), "{size}: {:?}", routing::last_route());
+    }
 }
 
 /// A notch in the slab's side interrupts the edge the round would ride: the round cannot cross it,
@@ -606,7 +674,7 @@ fn root_and_post(gap: f64, end: f64, size: f64, root: bool, post: bool) -> Bevel
 }
 
 /// Two meshes the same to the last bit.
-fn assert_same(one: &Mesh, other: &Mesh) {
+pub(super) fn assert_same(one: &Mesh, other: &Mesh) {
     let bits = |mesh: &Mesh| -> Vec<[u32; 3]> {
         let of = |v: &solidmesh_math::Vector3Float| [v.x, v.y, v.z].map(f32::to_bits);
         mesh.vertices.iter().map(of).collect()

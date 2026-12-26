@@ -1,7 +1,7 @@
 //! The band of a cove that rides an unpicked crease (`ridden_edge.rs`): the pick's one chain cut on
 //! the ridden setbacks, its band ending on the crease.
 //!
-//! [`build`] is the way in. The caller asks it before the plain build where [`rides_a_whole_strip`],
+//! [`build`] is the way in. The caller asks it before the plain build where [`rides_a_narrow_strip`],
 //! and after it where the plain build came to no part.
 //!
 //! There are two readings of the creases ([`RideReading`]), because a crease close beside the chain
@@ -134,15 +134,16 @@ pub fn build(
     }
 }
 
-/// Whether the pick's one open concave chain runs beside a face narrower than the plain setback along
-/// its whole length, from one cusp to the other, with a crease on the far side that turns by a right
-/// angle or more. The plain band of such a face takes the crease away, and lands past it. Where the
-/// crease turns gently the band flowing on over it is meant (`narrow_face_flow`), and this says no, as
-/// it does where the face is nowhere wider than the seam allowance and may be no face at all
-/// ([`RiddenEdges::opens`]), and for a pick of part of the edge, which comes to what it does without
-/// this. The one error is the caller's cancel; a chain that cannot be read rides nothing.
+/// Whether the pick's one open concave chain runs from one cusp to another beside a face that, at both
+/// ends or all the way, is narrower than the plain setback, with a crease on the far side that turns by
+/// a right angle or more. The plain band of such a face takes the crease away wherever the face is
+/// narrower, and lands past it. Where the crease turns gently the band flowing on over it is meant
+/// (`narrow_face_flow`), and this says no, as it does where the face is nowhere wider than the seam
+/// allowance and may be no face at all ([`RiddenEdges::opens`]), and for a pick of part of the edge,
+/// which comes to what it does without this. The one error is the caller's cancel; a chain that cannot
+/// be read rides nothing.
 #[allow(clippy::too_many_arguments)]
-pub fn rides_a_whole_strip(
+pub fn rides_a_narrow_strip(
     positions: &[Vector3],
     indices: &[(i32, i32, i32)],
     chain: &[i32],
@@ -166,9 +167,7 @@ pub fn rides_a_whole_strip(
         options,
     );
     match read {
-        Ok(Some(ReadRide { ridden, .. })) => {
-            Ok(ridden.whole && !ridden.turns_gently(positions, indices))
-        }
+        Ok(Some(ReadRide { ridden, .. })) => Ok(!ridden.turns_gently(positions, indices)),
         Ok(None) => Ok(false),
         Err(BuildFault::Work(WorkError::Cancelled)) => Err(BandGapBuildError::Cancelled),
         Err(BuildFault::Error(BandGapBuildError::Cancelled)) => Err(BandGapBuildError::Cancelled),
@@ -363,7 +362,8 @@ fn cut(
 
 /// Whether the cut left one open run on each side, both running out at each ridden end's vertex.
 fn leaves_one_run_a_side(gap: &BandGapResult, chain: &[i32], ends: [bool; 2]) -> bool {
-    if gap.loops.len() != 2 || gap.loops.iter().any(|run| run.is_closed) {
+    let is_no_run = |run: &super::GapLoop| run.is_closed || run.vertices.is_empty();
+    if gap.loops.len() != 2 || gap.loops.iter().any(is_no_run) {
         return false;
     }
 

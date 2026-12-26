@@ -14,6 +14,8 @@
 mod hub_on_a_slab;
 #[path = "bevel/kernel.rs"]
 mod kernel;
+#[path = "bevel/ledge_in_a_corner.rs"]
+mod ledge_in_a_corner;
 #[path = "bevel/level_line.rs"]
 mod level_line;
 #[path = "bevel/part.rs"]

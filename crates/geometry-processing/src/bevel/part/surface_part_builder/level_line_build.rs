@@ -8,7 +8,7 @@
 // whichever reading named the room. A closed rim whose fillet folded at such a corner, or was refused
 // at one, is first offered with a flat seam at every such corner it has (`rims_to_seam`). Every answer
 // is read for closure and for crossing itself before it is published. A cove beside a strip narrower
-// than the round the whole way is offered the ride on the strip's far edge before any of these
+// than the round is offered the ride on the strip's far edge before any of these
 // (`ridden_edge_offer`). `level_line` (the first half)
 // reads the pick and its room and calls this.
 
@@ -189,10 +189,10 @@ impl BevelSurfacePartBuilder {
             _ => None,
         };
 
-        // Beside a face narrower than the round the whole way, every build below takes the face away
-        // and moves the edge past it, which nobody picked: the round is landed on that edge first.
+        // Beside a face narrower than the round, the builds below often take the face away where it is
+        // and move the edge past it, which nobody picked: the round is landed on that edge first.
         if let Some(mesh) =
-            self.the_strip_ridden_whole(positions, indices, trial_size, cancellation_token)?
+            self.the_narrow_strip_ridden(positions, indices, trial_size, cancellation_token)?
         {
             answer.mesh = Some(mesh);
             return Ok(answer);

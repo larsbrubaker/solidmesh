@@ -77,13 +77,16 @@ fn a_cancelled_pick_is_never_answered() {
     check(&mesh, &[tread, root], 2.5, 8, 16);
 }
 
-/// A cove beside a strip narrower than the round, which rides the strip's far edge before anything else
-/// is built.
+/// A cove beside a strip narrower than the round, all along (3) or only toward its ends (1.4), which
+/// rides the strip's far edge before anything else is built.
 #[test]
 fn a_cancelled_ride_is_never_answered() {
     let built = HubOnASlab::strip(1.5).build();
-    let pick = built.pick(32, BevelSelectionKind::TangentChain, |p| p);
-    check(&Arc::new(built.mesh(|p| p, false)), &[pick], 3.0, 8, 16);
+    let mesh = Arc::new(built.mesh(|p| p, false));
+    for size in [1.4, 3.0] {
+        let pick = built.pick(32, BevelSelectionKind::TangentChain, |p| p);
+        check(&mesh, &[pick], size, 8, 16);
+    }
 }
 
 /// At 4 mm one of the two is refused, so the pick is built over again without it, and again plainly.

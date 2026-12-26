@@ -330,7 +330,7 @@ impl BuiltHub {
 }
 
 /// A polygon in a plane of constant z, counterclockwise from above, as triangles on its corners.
-fn clip_ears(positions: &[Vector3], polygon: &[usize]) -> Vec<(i32, i32, i32)> {
+pub(crate) fn clip_ears(positions: &[Vector3], polygon: &[usize]) -> Vec<(i32, i32, i32)> {
     let area = |a: usize, b: usize, c: usize| {
         let (a, b, c) = (positions[a], positions[b], positions[c]);
         ((b.x - a.x) * (c.y - a.y)) - ((b.y - a.y) * (c.x - a.x))

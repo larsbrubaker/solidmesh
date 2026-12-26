@@ -26,7 +26,10 @@
 //! **What it declines**, leaving the pick what it comes to without the ride: a rail steeper than
 //! [`STEEPEST_RAIL`], and a rail the straight run between two chain vertices leaves by more than
 //! the build's chord tolerance. Both are what a face that comes to a POINT rather than a cusp
-//! gives (`h` runs as the square root of the distance there, so its slope has no bound).
+//! gives (`h` runs as the square root of the distance there, so its slope has no bound). And one
+//! crease ridden from both ends whose rides stop past each other on it: round a corner of the wall
+//! tighter than the face is wide, the planes square to the chain meet short of the crease, and where
+//! they leave the face says nothing of where the round does.
 
 use std::collections::HashMap;
 
@@ -69,9 +72,6 @@ pub struct RiddenEdges {
     pub creases: Vec<RiddenCrease>,
     /// Whether the chain's first and last ends are cusps the round fades into.
     pub ends: [bool; 2],
-    /// Whether the face is narrower than the plain setback at every chain vertex, so the round
-    /// lands on a ridden crease the whole way and nowhere on the face.
-    pub whole: bool,
     /// Whether every ridden crease stands farther off the chain than the part's seam allowance beside
     /// some chain vertex. One that does not may be the chain's own crease, doubled by a ribbon microns
     /// wide (`seam_edges`), and no far edge of a face.
@@ -213,7 +213,6 @@ impl RiddenEdges {
             units: Vec::new(),
             creases: Vec::new(),
             ends: [false, false],
-            whole: false,
             opens: false,
         };
 
@@ -276,18 +275,41 @@ impl RiddenEdges {
             found.creases.push(crease);
         }
 
-        if found.creases.is_empty() {
+        if found.creases.is_empty() || found.rides_stop_past_each_other(input.size) {
             return None;
         }
 
         found.units = reader.units_for(&heights);
-        found.whole = !ridden.contains(&false);
         found.opens = opens;
         Some(found)
     }
 
-    /// Whether a ridden crease turns by less than a right angle anywhere (past
-    /// [`LEAST_GENTLENESS`]). The band of a face narrower than the setback flows on over such a
+    /// Whether both rides follow one crease, from its two ends.
+    fn rides_one_crease(&self) -> bool {
+        match self.creases.as_slice() {
+            [first, last] => first.vertices.iter().eq(last.vertices.iter().rev()),
+            _ => false,
+        }
+    }
+
+    /// Whether two rides on one crease stop past each other: the last end's stop comes before the first
+    /// end's along it. Two rides stopped by one chain vertex stop at one point, which a rounding can put
+    /// on either of the edges it stands between; that is no crossing.
+    fn rides_stop_past_each_other(&self, size: f64) -> bool {
+        let [first, last] = self.creases.as_slice() else {
+            return false;
+        };
+        let (Some((from, stop)), Some((edge, other))) = (first.stops_at, last.stops_at) else {
+            return false;
+        };
+        self.rides_one_crease()
+            && from + edge >= first.near.len()
+            && (stop - other).length() > 1e-6 * size
+    }
+
+    /// Whether a ridden crease turns by less than a right angle (past [`LEAST_GENTLENESS`]) anywhere the
+    /// round rides it, up to where the ride stops: past that the round lands on the face, and how the
+    /// crease turns is nothing to it. The band of a face narrower than the setback flows on over such a
     /// crease onto the face past it (`narrow_face_flow`).
     pub fn turns_gently(&self, positions: &[Vector3], indices: &[(i32, i32, i32)]) -> bool {
         let standing = triangle_edges::standing_map(indices);
@@ -295,17 +317,19 @@ impl RiddenEdges {
             |t: i32| triangle_edges::normal_an_edge_reads(positions, indices, &standing, t);
         self.creases
             .iter()
-            .flat_map(|crease| crease.near.iter().zip(&crease.far))
+            .flat_map(|crease| {
+                let ridden = crease
+                    .stops_at
+                    .map_or(crease.near.len(), |(edge, _)| edge + 1);
+                crease.near.iter().zip(&crease.far).take(ridden)
+            })
             .any(|(&near, &far)| normal(near).dot(normal(far)) > LEAST_GENTLENESS)
     }
 
     /// The stretches of the ridden creases past where their rides stop, as points. One crease
     /// ridden from both of the chain's ends is one stretch, between the two stops.
     pub fn past_the_rides(&self, position: impl Fn(i32) -> Vector3) -> Vec<Vec<Vector3>> {
-        let one_crease = match self.creases.as_slice() {
-            [first, last] => first.vertices.iter().eq(last.vertices.iter().rev()),
-            _ => false,
-        };
+        let one_crease = self.rides_one_crease();
         let mut stretches = Vec::new();
         for crease in &self.creases[..if one_crease { 1 } else { self.creases.len() }] {
             let Some((from, at)) = crease.stops_at else {
@@ -318,8 +342,10 @@ impl RiddenEdges {
             match other_stop {
                 // The other ride counts the crease's edges from its far end.
                 Some((edge, at)) => {
-                    let to = crease.near.len() - 1 - edge;
-                    points.extend(crease.vertices[from + 1..=to].iter().map(|&v| position(v)));
+                    // None between two stops at one point, whichever edges they are read on.
+                    let to = crease.near.len() - edge;
+                    let between = crease.vertices.get(from + 1..to).unwrap_or_default();
+                    points.extend(between.iter().map(|&v| position(v)));
                     points.push(at);
                 }
                 None => points.extend(crease.vertices[from + 1..].iter().map(|&v| position(v))),

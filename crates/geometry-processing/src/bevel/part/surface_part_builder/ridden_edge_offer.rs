@@ -2,9 +2,10 @@
 // unpicked crease the face narrows to (`bevel::level_line::ridden_edge`), which stays sharp and where it
 // is. `level_line_build` notes the pick ([`OpenPick`]).
 //
-// - FIRST, by `level_line_build` before any build of its own, where the face is narrower than the
-//   round along the pick's whole length, cusp to cusp (`ridden_edge_band::rides_a_whole_strip`). The
-//   other builds do come to a part there, but one that takes the face away and moves the crease.
+// - FIRST, by `level_line_build` before any build of its own, where the pick runs from cusp to cusp
+//   beside a face narrower than the round, all along or only toward its ends
+//   (`ridden_edge_band::rides_a_narrow_strip`). The other builds often do come to a part there, but one
+//   that takes the face away where it is narrower and moves the crease.
 // - LAST, by `try_together`, once the level line and the existing construction have both come to no
 //   part. A cusp stops them either way round: the level line refuses it by size where the crease
 //   stands just off the chain's end, and its fill refuses it where the two meet exactly.
@@ -49,10 +50,10 @@ pub(super) struct OpenPick {
 
 impl BevelSurfacePartBuilder {
     /// The first offer: the pass's one open chain ridden where the face beside it is narrower than
-    /// the round the whole way, or `None` where it is not or the ride comes to no part. None on the
-    /// plain readings either, which ride nothing (`plain_readings`), nor once the size search is out
-    /// of its time.
-    pub(super) fn the_strip_ridden_whole(
+    /// the round, all along or toward its ends, or `None` where it is not or the ride comes to no
+    /// part. None on the plain readings either, which ride nothing (`plain_readings`), nor once the
+    /// size search is out of its time.
+    pub(super) fn the_narrow_strip_ridden(
         &mut self,
         positions: &[Vector3],
         indices: &[(i32, i32, i32)],
@@ -74,7 +75,7 @@ impl BevelSurfacePartBuilder {
         )
         .ok()
         .map(Rc::new);
-        if !ridden_edge_band::rides_a_whole_strip(
+        if !ridden_edge_band::rides_a_narrow_strip(
             positions,
             indices,
             &pick.chain,
