@@ -14,7 +14,7 @@ use super::band_gap_entry_points::BandGapBuildOptions;
 use super::band_gap_in_turn::BuildAndFillError;
 use super::gap_fill::GapFillError;
 use super::open_gap_fill_fill::{self, OpenFillEnds};
-use super::ridden_edge_band::{self, RiddenBand};
+use super::ridden_edge_band::{self, RiddenBand, RideReading};
 use super::seam_edges::FeatureEdgeTest;
 use super::stopped_end_fill::{cut_flat_at, stopped_plane};
 use super::{
@@ -22,8 +22,8 @@ use super::{
     LevelLineMeshError, LevelLineWork, WorkError,
 };
 
-/// The pick's one open concave chain rounded onto the unpicked crease it rides, or `None` where it
-/// rides none or the ride does not build: the caller keeps the refusal it had.
+/// The pick's one open concave chain rounded onto the unpicked crease it rides by `reading`, or `None`
+/// where it rides none or the ride does not build: the pick comes to what it does without the ride.
 #[allow(clippy::too_many_arguments)]
 pub fn build_and_fill(
     positions: &[Vector3],
@@ -33,6 +33,7 @@ pub fn build_and_fill(
     size: f64,
     profile: BandProfile,
     options: &BandGapBuildOptions,
+    reading: RideReading,
 ) -> Result<Option<GapFillResult>, BuildAndFillError> {
     let Some(band) = ridden_edge_band::build(
         positions,
@@ -42,6 +43,7 @@ pub fn build_and_fill(
         size,
         profile,
         options,
+        reading,
     )?
     else {
         return Ok(None);

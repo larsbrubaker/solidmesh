@@ -2,8 +2,18 @@
 //! (`solidmesh::bevel::level_line::ridden_edge`), on parts made for it (`hub_on_a_slab.rs`) and on
 //! the slotted mount's hub (`fixtures/slot-mount.json`).
 
-use solidmesh::bevel::level_line::ridden_edge::{height_on_the_wall, RiddenEdgeInput, RiddenEdges};
-use solidmesh::bevel::level_line::{chain_on_the_mesh, BandProfile};
+use std::rc::Rc;
+
+use solidmesh::bevel::bevel_working_mesh::seam_epsilon_for_positions;
+use solidmesh::bevel::level_line::band_gap_entry_points::BandGapBuildOptions;
+use solidmesh::bevel::level_line::ridden_edge::{
+    could_ride, height_on_the_wall, RiddenEdgeInput, RiddenEdges,
+};
+use solidmesh::bevel::level_line::ridden_edge_band::{rides_a_whole_strip, RideReading};
+use solidmesh::bevel::level_line::seam_edges::FeatureEdgeTest;
+use solidmesh::bevel::level_line::{
+    chain_on_the_mesh, ridden_edge_fill, turn_stopped_ends_on, BandProfile, ChainField,
+};
 use solidmesh_math::Vector3;
 
 use crate::hub_on_a_slab::{BuiltHub, HubOnASlab};
@@ -29,6 +39,7 @@ fn ridden(
     indices: &[(i32, i32, i32)],
     chain: &[i32],
     size: f64,
+    seam_epsilon: f64,
 ) -> Option<RiddenEdges> {
     let is_feature_edge = |a: i32, b: i32| turns(positions, indices, a, b);
     let edges = chain_on_the_mesh::chain_edges(chain, false);
@@ -50,11 +61,12 @@ fn ridden(
         size,
         sharp_turn_degrees: 25.0,
         tolerance: size / 20.0,
+        seam_epsilon,
     })
 }
 
 fn of_the_root(part: &BuiltHub, size: f64) -> Option<RiddenEdges> {
-    ridden(&part.positions, &part.indices, &part.root, size)
+    ridden(&part.positions, &part.indices, &part.root, size, 0.0)
 }
 
 #[test]
@@ -144,7 +156,7 @@ fn the_slot_mounts_hub_rides_into_both_cusps() {
     while let Some(edge) = edges.iter().find(|edge| edge.0 == root[root.len() - 1]) {
         root.push(edge.1);
     }
-    let found = ridden(&positions, &indices, &root, 2.0).expect("both ends ride");
+    let found = ridden(&positions, &indices, &root, 2.0, 0.0).expect("both ends ride");
     assert_eq!(found.ends, [true, true]);
     assert_eq!(found.creases.len(), 2);
 
@@ -204,7 +216,7 @@ fn a_chain_with_no_cusp_rides_nothing() {
         let j = (i + 1) % 6;
         indices.extend([(i, i + 6, j + 6), (i, j + 6, j)]);
     }
-    assert_eq!(ridden(&positions, &indices, &[3, 9], 2.0), None);
+    assert_eq!(ridden(&positions, &indices, &[3, 9], 2.0, 0.0), None);
 }
 
 #[test]
@@ -219,7 +231,128 @@ fn a_convex_chain_rides_nothing() {
     // The slab's own top edge runs into the same two cusps.
     let part = HubOnASlab::tangent().build();
     assert_eq!(
-        ridden(&part.positions, &part.indices, &part.edge, 2.0),
+        ridden(&part.positions, &part.indices, &part.edge, 2.0, 0.0),
         None
     );
+}
+
+/// How far a crease beside the chain is still the chain's own, on a part of this size.
+fn allowance_of(part: &BuiltHub) -> f64 {
+    seam_epsilon_for_positions(&part.positions)
+}
+
+/// A strip's far edge runs into the cusp closer to the root than the part's seam allowance, and is
+/// ridden all the same: farther round the strip is wider than that.
+#[test]
+fn a_far_edge_inside_the_allowance_at_its_cusp_is_still_ridden() {
+    let part = HubOnASlab::strip(1.5).build();
+    let allowance = allowance_of(&part);
+    let at = |v: i32| part.positions[v as usize];
+    let off = |k: usize| {
+        part.root
+            .windows(2)
+            .map(|e| {
+                let p = at(part.edge[k]);
+                (ChainField::closest_on_segment(p, at(e[0]), at(e[1])) - p).length()
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    assert!(off(1) < allowance && off(32) > allowance, "{allowance}");
+
+    let found = ridden(&part.positions, &part.indices, &part.root, 3.0, allowance)
+        .expect("the strip's far edge is ridden");
+    assert!(found.whole && found.opens);
+    assert_eq!(found.ends, [true, true]);
+    assert_eq!(found.creases[0].vertices, part.edge);
+}
+
+/// A ribbon 8 microns wide beside the root shares both its ends, as a strip's far edge does, and is
+/// the root's own crease doubled: the round is not squeezed onto it.
+#[test]
+fn a_ribbon_sharing_the_chains_ends_is_not_ridden() {
+    let part = HubOnASlab::strip(0.008).build();
+    let ride = |seam_epsilon, reading| {
+        let (positions, indices) = (part.positions.clone(), part.indices.clone());
+        ridden_edge_fill::build_and_fill(
+            &part.positions,
+            &part.indices,
+            &part.root,
+            Some(Rc::new(move |a, b| turns(&positions, &indices, a, b))),
+            3.0,
+            BandProfile::Fillet,
+            &BandGapBuildOptions {
+                seam_epsilon,
+                fillet_segments: 8,
+                ..BandGapBuildOptions::default()
+            },
+            reading,
+        )
+        .expect("the ride ran")
+    };
+    for reading in [RideReading::PastTheAllowance, RideReading::AsTheBuildSees] {
+        assert!(ride(allowance_of(&part), reading).is_none(), "{reading:?}");
+        // Nothing else about it is why.
+        assert!(ride(0.0, reading).is_some(), "{reading:?}");
+    }
+}
+
+/// Half the root, from one cusp to its middle, runs beside a strip narrower than the round all along,
+/// and is not a pick of the whole edge: neither the offer made before the plain build nor the reading
+/// it is made with takes it.
+#[test]
+fn half_a_root_beside_a_strip_is_not_ridden_whole() {
+    let part = HubOnASlab::strip(1.5).build();
+    // As the app's build has it: an end partway along the root can then stop flat, and half a root ride.
+    let _stopped_ends = turn_stopped_ends_on();
+    let middle = part.root.len() / 2;
+    let options = BandGapBuildOptions {
+        seam_epsilon: allowance_of(&part),
+        fillet_segments: 8,
+        ..BandGapBuildOptions::default()
+    };
+    let asked = |chain: &[i32]| {
+        let (positions, indices) = (part.positions.clone(), part.indices.clone());
+        let is_feature_edge: FeatureEdgeTest =
+            Rc::new(move |a, b| turns(&positions, &indices, a, b));
+        let whole = rides_a_whole_strip(
+            &part.positions,
+            &part.indices,
+            chain,
+            Some(is_feature_edge.clone()),
+            3.0,
+            BandProfile::Fillet,
+            &options,
+        )
+        .expect("the question was answered");
+        let ridden = ridden_edge_fill::build_and_fill(
+            &part.positions,
+            &part.indices,
+            chain,
+            Some(is_feature_edge),
+            3.0,
+            BandProfile::Fillet,
+            &options,
+            RideReading::PastTheAllowance,
+        )
+        .expect("the ride ran");
+        (whole, ridden.is_some())
+    };
+    assert_eq!(asked(&part.root), (true, true));
+    assert_eq!(asked(&part.root[..=middle]), (false, false));
+    assert_eq!(asked(&part.root[middle..]), (false, false));
+}
+
+/// The quick question says yes wherever a ride is read, and no to what is nowhere near a cusp.
+#[test]
+fn only_a_concave_chain_into_a_cusp_could_ride() {
+    let part = HubOnASlab::strip(1.5).build();
+    let asked = |chain: &[i32]| {
+        could_ride(&part.positions, &part.indices, chain, &|a, b| {
+            turns(&part.positions, &part.indices, a, b)
+        })
+    };
+    assert!(asked(&part.root));
+    assert!(asked(&part.root[..8]) && asked(&part.root[40..]));
+    assert!(!asked(&part.root[16..48]));
+    assert!(!asked(&part.edge));
 }

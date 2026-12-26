@@ -4,7 +4,8 @@
 //! corner's patch is built from its two rounds' rows (`corner_strip_patch`), a rim is seamed at its
 //! cove-to-round corners (`flip_corner_seam`) and a cove rides the unpicked crease it narrows to
 //! (`ridden_edge`). Each can turn a rim that refuses by itself into one that builds, or change where a
-//! refusal is said to stand.
+//! refusal is said to stand; the ride also changes the part of a pick that builds plainly, beside a strip
+//! narrower than the round.
 //!
 //! That is what the user wants of a rim, and the wrong thing to ask when a pick refuses and one of its
 //! rims must go: a rim that builds by itself only refined clears itself of the blame, and takes down the

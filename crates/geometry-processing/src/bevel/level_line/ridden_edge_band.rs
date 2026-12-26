@@ -1,8 +1,27 @@
 //! The band of a cove that rides an unpicked crease (`ridden_edge.rs`): the pick's one chain cut on
 //! the ridden setbacks, its band ending on the crease.
 //!
-//! [`build`] is the way in, the build the caller tries after the plain one refused the pick by
-//! size. The cut itself is `band_gap_build_within.rs`'s, handed the setbacks and the ridden
+//! [`build`] is the way in. The caller asks it before the plain build where [`rides_a_whole_strip`],
+//! and after it where the plain build came to no part.
+//!
+//! There are two readings of the creases ([`RideReading`]), because a crease close beside the chain
+//! is one of two things:
+//!
+//! - **A face's far edge running into the cusp.** The seam allowance (`seam_edges.rs`) drops the
+//!   creases nearer the chain than a doubled seam's two copies can stand, and near the cusp every
+//!   far edge is that near. [`RideReading::PastTheAllowance`] reads every crease, and asks the
+//!   allowance of the ridden crease as a whole, whether the face opens past it anywhere. It is for a
+//!   pick of the whole edge, riding at both ends.
+//! - **A crease within the allowance the round is meant to cross.** It is a seam's second copy or a
+//!   ridge microns wide along part of the chain, a wall to the first reading. [`RideReading::AsTheBuildSees`]
+//!   takes the creases the rest of the build sees. A pick of part of the edge, riding at one end, has
+//!   this reading only.
+//!
+//! Each builds picks the other does not, so the last offer asks for both in turn, the second
+//! whatever stopped the first. The offer made before the plain build has only the first: there the
+//! plain build comes next.
+//!
+//! The cut itself is `band_gap_build_within.rs`'s, handed the setbacks and the ridden
 //! creases; it asks this file for the two readings a ridden crease changes:
 //!
 //! - **The sides** ([`hold_the_flood`]). The wall and the face past the ridden crease can be one
@@ -30,13 +49,23 @@ use super::band_gap_entry_points::BandGapBuildOptions;
 use super::band_gap_setback_fields::PassSetbacks;
 use super::foreign_edge_room::meets_the_chain_at_an_end;
 use super::level_line_routing;
-use super::ridden_edge::{RiddenEdgeInput, RiddenEdges};
+use super::ridden_edge::{could_ride, RiddenEdgeInput, RiddenEdges};
 use super::seam_edges::FeatureEdgeTest;
 use super::triangle_edges::{self, StandingMap};
 use super::{
     BandGapResult, BandProfile, ChainField, LevelLineMesh, LevelLineWork, SeamEdges, WorkBudget,
     WorkError,
 };
+
+/// Which creases a ride is read with (this file's header).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RideReading {
+    /// Every crease the part has, the seam allowance asked of the ridden one as a whole, for a chain
+    /// that rides at both its ends.
+    PastTheAllowance,
+    /// The creases the seam allowance leaves, as the rest of the build reads them.
+    AsTheBuildSees,
+}
 
 /// A ridden band as the fill takes it.
 pub struct RiddenBand {
@@ -53,8 +82,8 @@ pub struct RiddenBand {
 
 /// The pick's one open concave chain cut to ride an unpicked crease, or `None` where it rides
 /// none, or the size reaches another crease, or the cut does not leave one run on each side: the
-/// caller keeps the refusal it had. The one error is the caller's cancel. Fillets only, a chamfer having no circle to lay through the
-/// crease.
+/// pick comes to what it does without the ride. The one error is the caller's cancel. Fillets only,
+/// a chamfer having no circle to lay through the crease.
 #[allow(clippy::too_many_arguments)]
 pub fn build(
     positions: &[Vector3],
@@ -64,6 +93,7 @@ pub fn build(
     size: f64,
     profile: BandProfile,
     options: &BandGapBuildOptions,
+    reading: RideReading,
 ) -> Result<Option<RiddenBand>, BandGapBuildError> {
     if profile != BandProfile::Fillet || chain.len() < 2 {
         return Ok(None);
@@ -89,18 +119,140 @@ pub fn build(
         size,
         profile,
         options,
+        reading,
     ) {
         Ok(band) => Ok(band),
         Err(BuildFault::Work(WorkError::Cancelled)) => Err(BandGapBuildError::Cancelled),
         Err(BuildFault::Error(BandGapBuildError::Cancelled)) => Err(BandGapBuildError::Cancelled),
-        // The ride is an offer after a refusal: a part it cannot read, the work running out or a
-        // fault of its own leaves the pick that refusal, never a build that fails.
+        // The ride is an offer: a part it cannot read, the work running out or a fault of its own
+        // leaves the pick what it comes to without the ride, never a build that fails.
         Err(
             BuildFault::Work(WorkError::BudgetExceeded(_))
             | BuildFault::ChainEdge(_)
             | BuildFault::Error(_),
         ) => Ok(None),
     }
+}
+
+/// Whether the pick's one open concave chain runs beside a face narrower than the plain setback along
+/// its whole length, from one cusp to the other, with a crease on the far side that turns by a right
+/// angle or more. The plain band of such a face takes the crease away, and lands past it. Where the
+/// crease turns gently the band flowing on over it is meant (`narrow_face_flow`), and this says no, as
+/// it does where the face is nowhere wider than the seam allowance and may be no face at all
+/// ([`RiddenEdges::opens`]), and for a pick of part of the edge, which comes to what it does without
+/// this. The one error is the caller's cancel; a chain that cannot be read rides nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn rides_a_whole_strip(
+    positions: &[Vector3],
+    indices: &[(i32, i32, i32)],
+    chain: &[i32],
+    is_feature_edge: Option<FeatureEdgeTest>,
+    size: f64,
+    profile: BandProfile,
+    options: &BandGapBuildOptions,
+) -> Result<bool, BandGapBuildError> {
+    if profile != BandProfile::Fillet || chain.len() < 2 {
+        return Ok(false);
+    }
+
+    let _scope = LevelLineWork::begin(options.budget.clone());
+    let read = read_past_the_allowance(
+        positions,
+        indices,
+        chain,
+        is_feature_edge,
+        size,
+        profile,
+        options,
+    );
+    match read {
+        Ok(Some(ReadRide { ridden, .. })) => {
+            Ok(ridden.whole && !ridden.turns_gently(positions, indices))
+        }
+        Ok(None) => Ok(false),
+        Err(BuildFault::Work(WorkError::Cancelled)) => Err(BandGapBuildError::Cancelled),
+        Err(BuildFault::Error(BandGapBuildError::Cancelled)) => Err(BandGapBuildError::Cancelled),
+        Err(_) => Ok(false),
+    }
+}
+
+/// What a chain rides, and what it was read with.
+struct ReadRide {
+    is_feature_edge: FeatureEdgeTest,
+    seam_epsilon: f64,
+    plain: PassSetbacks,
+    ridden: RiddenEdges,
+}
+
+/// The creases the chain rides at the size, read with every crease the part has, or `None` where it
+/// rides none, none that [`opens`](RiddenEdges::opens), or at one end only. The seam allowance the
+/// other readings take (`seam_edges`) would drop the far edge where it runs into the cusp, closer to
+/// the chain than any allowance, so it is asked of the crease as a whole instead.
+#[allow(clippy::too_many_arguments)]
+fn read_past_the_allowance(
+    positions: &[Vector3],
+    indices: &[(i32, i32, i32)],
+    chain: &[i32],
+    is_feature_edge: Option<FeatureEdgeTest>,
+    size: f64,
+    profile: BandProfile,
+    options: &BandGapBuildOptions,
+) -> Result<Option<ReadRide>, BuildFault> {
+    let every_crease = is_feature_edge.unwrap_or_else(|| Rc::new(|_: i32, _: i32| false));
+    let read = read_with(
+        positions,
+        indices,
+        chain,
+        (every_crease, 0.0),
+        size,
+        profile,
+        options,
+    )?;
+    Ok(read.filter(|read| read.ridden.opens && read.ridden.ends == [true, true]))
+}
+
+/// The creases the chain rides at the size with the creases `is_feature_edge` says, the cut to take
+/// the seam allowance beside it; or `None` where it rides none.
+#[allow(clippy::too_many_arguments)]
+fn read_with(
+    positions: &[Vector3],
+    indices: &[(i32, i32, i32)],
+    chain: &[i32],
+    (is_feature_edge, seam_epsilon): (FeatureEdgeTest, f64),
+    size: f64,
+    profile: BandProfile,
+    options: &BandGapBuildOptions,
+) -> Result<Option<ReadRide>, BuildFault> {
+    if !could_ride(positions, indices, chain, &*is_feature_edge) {
+        return Ok(None);
+    }
+
+    let plain = PassSetbacks::of(
+        positions,
+        indices,
+        &[chain.to_vec()],
+        &[false],
+        options.sharp_turn_degrees,
+        profile,
+        &*is_feature_edge,
+    )?;
+    let ridden = RiddenEdges::of(RiddenEdgeInput {
+        positions,
+        indices,
+        chain,
+        is_feature_edge: &*is_feature_edge,
+        plain_units: &plain.unit_setbacks[0],
+        size,
+        sharp_turn_degrees: options.sharp_turn_degrees,
+        tolerance: chord_tolerance_of(size, options.chord_tolerance),
+        seam_epsilon: options.seam_epsilon,
+    });
+    Ok(ridden.map(|ridden| ReadRide {
+        is_feature_edge,
+        seam_epsilon,
+        plain,
+        ridden,
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -112,6 +264,7 @@ fn cut(
     size: f64,
     profile: BandProfile,
     options: &BandGapBuildOptions,
+    reading: RideReading,
 ) -> Result<Option<RiddenBand>, BuildFault> {
     if level_line_routing::the_ride_fails() {
         return Err(defect("the ride was made to fail"));
@@ -119,33 +272,36 @@ fn cut(
 
     let chains = [chain.to_vec()];
     let closed = [false];
-    let is_feature_edge = SeamEdges::not_the_chains_seam(
-        Some(positions),
-        Some(&chains),
-        Some(&closed),
+    let read = match reading {
+        RideReading::PastTheAllowance => read_past_the_allowance(
+            positions,
+            indices,
+            chain,
+            is_feature_edge,
+            size,
+            profile,
+            options,
+        )?,
+        RideReading::AsTheBuildSees => {
+            let not_a_seam = SeamEdges::not_the_chains_seam(
+                Some(positions),
+                Some(&chains),
+                Some(&closed),
+                is_feature_edge,
+                options.seam_epsilon,
+            )
+            .unwrap_or_else(|| Rc::new(|_: i32, _: i32| false));
+            let with = (not_a_seam, options.seam_epsilon);
+            read_with(positions, indices, chain, with, size, profile, options)?
+        }
+    };
+    let Some(ReadRide {
         is_feature_edge,
-        options.seam_epsilon,
-    )
-    .unwrap_or_else(|| Rc::new(|_: i32, _: i32| false));
-    let mut plain = PassSetbacks::of(
-        positions,
-        indices,
-        &chains,
-        &closed,
-        options.sharp_turn_degrees,
-        profile,
-        &*is_feature_edge,
-    )?;
-    let Some(ridden) = RiddenEdges::of(RiddenEdgeInput {
-        positions,
-        indices,
-        chain,
-        is_feature_edge: &*is_feature_edge,
-        plain_units: &plain.unit_setbacks[0],
-        size,
-        sharp_turn_degrees: options.sharp_turn_degrees,
-        tolerance: chord_tolerance_of(size, options.chord_tolerance),
-    }) else {
+        seam_epsilon,
+        mut plain,
+        ridden,
+    }) = read
+    else {
         return Ok(None);
     };
 
@@ -175,7 +331,7 @@ fn cut(
         snap: options.snap,
         known_room: None,
         topology_only: false,
-        seam_epsilon: options.seam_epsilon,
+        seam_epsilon,
         sharp_turn_degrees: options.sharp_turn_degrees,
         fillet_segments: options.fillet_segments,
         step_corners: &no_corners,

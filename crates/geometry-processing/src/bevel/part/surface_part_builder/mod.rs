@@ -4,8 +4,9 @@
 // `level_line_rows`, `level_line` and `level_line_build` (the level-line route, with
 // `cove_round_retry`, its offer for a rim that cannot blend at a cove-to-round corner, and
 // `rims_to_seam`, the rims of a pick owed a seam there), `size_that_fits`,
-// `past_the_level_lines_room`, `ridden_edge_offer` (an open cove nothing else builds, rounded onto the unpicked
-// crease its face narrows to), `touching_loops`, `pass_in_two`, `rim_after_its_partner` (a pass
+// `past_the_level_lines_room`, `ridden_edge_offer` (an open cove rounded onto the unpicked crease its
+// face narrows to: before any other build beside a strip narrower than the round, and otherwise where
+// nothing else builds), `touching_loops`, `pass_in_two`, `rim_after_its_partner` (a pass
 // built in two where a face rim cannot blend at a cove-to-round corner), `narrow_the_refusal` (the
 // smallest set of loops a refusal that names nobody belongs to) and `plain_floor` (no group refused, or
 // left with fewer loops, that the plain readings build). The passes are split by

@@ -23,7 +23,7 @@
 //! is not `h` itself but the distance from the chain vertex to the wall's rail `h`: a ball of
 //! radius `h` on a ramp would reach past the rail.
 //!
-//! **What it declines**, leaving the pick the refusal it had: a rail steeper than
+//! **What it declines**, leaving the pick what it comes to without the ride: a rail steeper than
 //! [`STEEPEST_RAIL`], and a rail the straight run between two chain vertices leaves by more than
 //! the build's chord tolerance. Both are what a face that comes to a POINT rather than a cusp
 //! gives (`h` runs as the square root of the distance there, so its slope has no bound).
@@ -40,6 +40,11 @@ use super::{chain_on_the_mesh, end_face_sense};
 /// already stands half its radius along the chain from its centre, and a row square to the chain
 /// no longer lands where its section says.
 pub const STEEPEST_RAIL: f64 = 0.5;
+
+/// How far under a right angle a ridden crease has to turn to be gentle, as the cosine between the
+/// faces' normals: a degree. The faces of a strip run thin into a cusp, and on a part standing at an
+/// angle single precision turns a face that thin by a good part of that.
+pub const LEAST_GENTLENESS: f64 = 0.0175;
 
 /// One crease ridden from a chain end.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +69,13 @@ pub struct RiddenEdges {
     pub creases: Vec<RiddenCrease>,
     /// Whether the chain's first and last ends are cusps the round fades into.
     pub ends: [bool; 2],
+    /// Whether the face is narrower than the plain setback at every chain vertex, so the round
+    /// lands on a ridden crease the whole way and nowhere on the face.
+    pub whole: bool,
+    /// Whether every ridden crease stands farther off the chain than the part's seam allowance beside
+    /// some chain vertex. One that does not may be the chain's own crease, doubled by a ribbon microns
+    /// wide (`seam_edges`), and no far edge of a face.
+    pub opens: bool,
 }
 
 /// What the reading is made on: the pick's mesh and one open chain of it.
@@ -80,6 +92,61 @@ pub struct RiddenEdgeInput<'a> {
     pub sharp_turn_degrees: f64,
     /// How far the rail read between chain vertices may leave the straight run.
     pub tolerance: f64,
+    /// How far a crease may stand from the chain and still be the chain's own, doubled
+    /// (`seam_edges`), for [`RiddenEdges::opens`].
+    pub seam_epsilon: f64,
+}
+
+/// Whether the chain could ride at all: it is open, its first edge is concave, and at one of its ends
+/// exactly one other crease meets it, a convex one. One pass over the triangles, to be asked before
+/// anything dearer is read of a pick that may well be nowhere near a cusp.
+pub fn could_ride(
+    positions: &[Vector3],
+    indices: &[(i32, i32, i32)],
+    chain: &[i32],
+    is_feature_edge: &dyn Fn(i32, i32) -> bool,
+) -> bool {
+    let (&[first, second, ..], &[.., before_last, last]) = (chain, chain) else {
+        return false;
+    };
+    if first == last {
+        return false;
+    }
+
+    let mut around = [Vec::new(), Vec::new()];
+    for &t in indices {
+        let corners = [t.0, t.1, t.2];
+        for (end, on) in [first, last].into_iter().zip(&mut around) {
+            if corners.contains(&end) {
+                on.push(t);
+            }
+        }
+    }
+
+    // Convex or concave; `None` for an edge without its two triangles.
+    let is_convex = |on: &[(i32, i32, i32)], end: i32, to: i32| {
+        let mut faces = on.iter().filter(|t| [t.0, t.1, t.2].contains(&to));
+        match (faces.next(), faces.next(), faces.next()) {
+            (Some(&one), Some(&other), None) => {
+                Some(end_face_sense::is_convex(positions, one, other, end))
+            }
+            _ => None,
+        }
+    };
+    if is_convex(&around[0], first, second) != Some(false) {
+        return false;
+    }
+
+    [(first, second), (last, before_last)]
+        .into_iter()
+        .zip(&around)
+        .any(|((end, next), on)| {
+            let mut others: Vec<i32> = on.iter().flat_map(|t| [t.0, t.1, t.2]).collect();
+            others.sort_unstable();
+            others.dedup();
+            others.retain(|&v| v != end && v != next && is_feature_edge(end, v));
+            matches!(others.as_slice(), &[only] if is_convex(on, end, only) == Some(true))
+        })
 }
 
 /// Where the circle of radius `r` tangent to the wall through a crease `w` away touches the wall,
@@ -146,8 +213,11 @@ impl RiddenEdges {
             units: Vec::new(),
             creases: Vec::new(),
             ends: [false, false],
+            whole: false,
+            opens: false,
         };
 
+        let mut opens = true;
         for last in [false, true] {
             if ridden[if last { count - 1 } else { 0 }] {
                 // The other end's ride came all the way round: one crease, ridden whole.
@@ -160,6 +230,13 @@ impl RiddenEdges {
                 continue;
             };
             let on_the_wall = reader.wall_directions(&standing, &edges, wall)?;
+            // Beside every chain vertex, not only the ones ridden: a face opens slowly from a cusp, and
+            // what tells it from a doubled crease is that it opens at all.
+            opens &= (0..count).any(|i| {
+                reader
+                    .width_at_vertex(i, &on_the_wall, &crease)
+                    .is_some_and(|width| width.w > input.seam_epsilon)
+            });
             let mut read = Vec::new();
             for step in 0..count {
                 let i = if last { count - 1 - step } else { step };
@@ -204,7 +281,22 @@ impl RiddenEdges {
         }
 
         found.units = reader.units_for(&heights);
+        found.whole = !ridden.contains(&false);
+        found.opens = opens;
         Some(found)
+    }
+
+    /// Whether a ridden crease turns by less than a right angle anywhere (past
+    /// [`LEAST_GENTLENESS`]). The band of a face narrower than the setback flows on over such a
+    /// crease onto the face past it (`narrow_face_flow`).
+    pub fn turns_gently(&self, positions: &[Vector3], indices: &[(i32, i32, i32)]) -> bool {
+        let standing = triangle_edges::standing_map(indices);
+        let normal =
+            |t: i32| triangle_edges::normal_an_edge_reads(positions, indices, &standing, t);
+        self.creases
+            .iter()
+            .flat_map(|crease| crease.near.iter().zip(&crease.far))
+            .any(|(&near, &far)| normal(near).dot(normal(far)) > LEAST_GENTLENESS)
     }
 
     /// The stretches of the ridden creases past where their rides stop, as points. One crease

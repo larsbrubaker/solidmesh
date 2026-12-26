@@ -6,7 +6,7 @@
 // room (`past_the_level_lines_room`) asks it again with the level line set aside. The planning it
 // shares with the pass in two is `pass_in_two::try_plan_these_loops`. A pass none of
 // them builds that is one open cove into a cusp is offered the crease it narrows to
-// (`ridden_edge_offer`).
+// (`ridden_edge_offer`), which the level line offers first beside a strip narrower than the round.
 
 use std::collections::HashSet;
 use std::rc::Rc;

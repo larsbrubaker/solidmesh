@@ -7,7 +7,9 @@
 // (`chain_on_the_mesh::sense_flips_near`, `WorkBudget::sense_flips_to_cut`, `cove_round_retry`),
 // whichever reading named the room. A closed rim whose fillet folded at such a corner, or was refused
 // at one, is first offered with a flat seam at every such corner it has (`rims_to_seam`). Every answer
-// is read for closure and for crossing itself before it is published. `level_line` (the first half)
+// is read for closure and for crossing itself before it is published. A cove beside a strip narrower
+// than the round the whole way is offered the ride on the strip's far edge before any of these
+// (`ridden_edge_offer`). `level_line` (the first half)
 // reads the pick and its room and calls this.
 
 use std::cell::RefCell;
@@ -153,6 +155,8 @@ impl BevelSurfacePartBuilder {
         let mut answer = LevelLineAnswer::default();
         self.the_end_capped_chain = None;
         self.the_rim_refused_at_its_flips = false;
+        // Read by `the_touching_loops_left_alone`, and set below only where the band is cut.
+        self.the_band_refused_a_touch = false;
         let chains = pick.len() as i32;
 
         // Said before the call: a build handed a room it refuses at once reports nothing of its
@@ -173,16 +177,26 @@ impl BevelSurfacePartBuilder {
                 })
         };
 
-        // For `ridden_edge_offer`, which reads it only where the pass comes to no part.
+        // For `ridden_edge_offer`, asked just below and again where the pass comes to no part.
         self.the_open_pick_of_the_pass = match (pick, closed) {
             ([chain], [false]) => Some(OpenPick {
                 chain: chain.clone(),
                 is_feature_edge: is_feature_edge.clone(),
                 profile,
                 fillet_segments,
+                did_not_ride_at: None,
             }),
             _ => None,
         };
+
+        // Beside a face narrower than the round the whole way, every build below takes the face away
+        // and moves the edge past it, which nobody picked: the round is landed on that edge first.
+        if let Some(mesh) =
+            self.the_strip_ridden_whole(positions, indices, trial_size, cancellation_token)?
+        {
+            answer.mesh = Some(mesh);
+            return Ok(answer);
+        }
 
         let gap = build_pick(
             positions,
@@ -210,7 +224,6 @@ impl BevelSurfacePartBuilder {
                 fillet_segments,
             },
         )?;
-        // Read by `the_touching_loops_left_alone`.
         self.the_band_refused_a_touch = gap.refusal == BandGapRefusal::ChainsTouch;
 
         // A pick whose bands meet at EVERY size the pinch ladder tried carries a room of zero, and

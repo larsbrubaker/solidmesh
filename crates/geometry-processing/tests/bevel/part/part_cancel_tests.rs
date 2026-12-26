@@ -10,11 +10,12 @@ use solidmesh::bevel::part::{
     bevel_part_with_options, BevelGeometry, BevelIntersection, BevelOptions, BevelPartError,
     BevelPartRequest, BevelProgress, BevelProgressReport,
 };
-use solidmesh::topology::BevelEdgeGroup;
+use solidmesh::topology::{BevelEdgeGroup, BevelSelectionKind};
 use solidmesh_mesh::{CancelToken, Mesh};
 
 use super::part_progress_without_the_clock_tests::WatchInstalled;
 use super::part_slot_boss_tests::{a_stair_with_a_post, WithABoss};
+use crate::hub_on_a_slab::HubOnASlab;
 
 /// `picks` filleted at `size`, cancelled at the `at`-th report: what came back, in short, whether the
 /// token was cancelled, and how many reports there were.
@@ -74,6 +75,15 @@ fn check(mesh: &Arc<Mesh>, picks: &[BevelEdgeGroup], size: f64, early: usize, la
 fn a_cancelled_pick_is_never_answered() {
     let (mesh, tread, root) = a_stair_with_a_post();
     check(&mesh, &[tread, root], 2.5, 8, 16);
+}
+
+/// A cove beside a strip narrower than the round, which rides the strip's far edge before anything else
+/// is built.
+#[test]
+fn a_cancelled_ride_is_never_answered() {
+    let built = HubOnASlab::strip(1.5).build();
+    let pick = built.pick(32, BevelSelectionKind::TangentChain, |p| p);
+    check(&Arc::new(built.mesh(|p| p, false)), &[pick], 3.0, 8, 16);
 }
 
 /// At 4 mm one of the two is refused, so the pick is built over again without it, and again plainly.

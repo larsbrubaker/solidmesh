@@ -55,6 +55,20 @@ impl HubOnASlab {
         }
     }
 
+    /// The same hub on a slab hugging it: the outline is half an ellipse tangent to the hub at both
+    /// cusps, with a corner beside each of the hub's, so the top is a strip `width` wide at its widest.
+    pub fn strip(width: f64) -> HubOnASlab {
+        HubOnASlab {
+            outline: (1..64)
+                .map(|k| {
+                    let (sine, cosine) = (std::f64::consts::PI * k as f64 / 64.0).sin_cos();
+                    ((40.0 + width) * sine, -40.0 * cosine)
+                })
+                .collect(),
+            ..HubOnASlab::tangent()
+        }
+    }
+
     pub fn build(&self) -> BuiltHub {
         let n = self.sides;
         let quarter = n / 4;
@@ -177,6 +191,51 @@ impl HubOnASlab {
 }
 
 impl BuiltHub {
+    /// The part with a ridge `width` wide on the slab's top along the middle half of the root, as far
+    /// from the root as it is wide and half as high. The ridge's three creases run beside the root and
+    /// meet at its two ends, each on the root and neither at an end of it.
+    pub fn with_a_ridge_beside_the_root(mut self, width: f64) -> BuiltHub {
+        let count = self.root.len();
+        let root = self.root[count / 4..=count * 3 / 4].to_vec();
+        let level = self.positions[root[0] as usize].z;
+        let between = 1..root.len() - 1;
+        // From the root out: the ridge's near foot, its crest and its far foot.
+        let mut rows = vec![root.clone(); 4];
+        for (row, out, up) in [(1, 1.0, 0.0), (2, 1.5, 0.5), (3, 2.0, 0.0)] {
+            for k in between.clone() {
+                let p = self.positions[root[k] as usize];
+                let grown = 1.0 + (out * width / p.x.hypot(p.y));
+                rows[row][k] = self.positions.len() as i32;
+                self.positions
+                    .push(Vector3::new(p.x * grown, p.y * grown, level + (up * width)));
+            }
+        }
+        // What is left of the slab's top, the triangles lying wholly at its height, starts past them.
+        for t in &mut self.indices {
+            let on_top = [t.0, t.1, t.2]
+                .iter()
+                .all(|&v| self.positions[v as usize].z == level);
+            for v in [&mut t.0, &mut t.1, &mut t.2] {
+                if let Some(k) = between.clone().find(|&k| on_top && root[k] == *v) {
+                    *v = rows[3][k];
+                }
+            }
+        }
+        for pair in rows.windows(2) {
+            for k in 1..root.len() {
+                self.indices.extend(
+                    [
+                        (pair[0][k - 1], pair[1][k - 1], pair[1][k]),
+                        (pair[0][k - 1], pair[1][k], pair[0][k]),
+                    ]
+                    .into_iter()
+                    .filter(|t| t.0 != t.1 && t.1 != t.2),
+                );
+            }
+        }
+        self
+    }
+
     /// The part carried by `place`, the winding turned over where it mirrors.
     pub fn mesh(&self, place: impl Fn(Vector3) -> Vector3, mirrors: bool) -> Mesh {
         let vertices: Vec<f64> = self
