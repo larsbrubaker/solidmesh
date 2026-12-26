@@ -393,9 +393,9 @@ fn from_a_cusp(built: &BuiltHub, edges: usize, the_first: bool) -> Vec<BevelEdge
 #[test]
 fn a_root_with_a_ridge_beside_its_middle_still_rides() {
     for (width, size, expected) in [
-        (0.02, 2.0, "7481c47c16e1b04c"),
-        (0.01, 2.0, "e1c4f2537c568c7a"),
-        (0.02, 5.0, "21696b020ee169d6"),
+        (0.02, 2.0, "87853bf87cf5d404"),
+        (0.01, 2.0, "d446ad443c3111b6"),
+        (0.02, 5.0, "43eb56fbc858e17a"),
     ] {
         let built = HubOnASlab::tangent()
             .build()
@@ -420,11 +420,11 @@ fn part_of_a_root_picked_from_a_cusp_builds_as_before() {
     let (strip, wide) = (HubOnASlab::strip(1.5), HubOnASlab::tangent());
     let mut wrong = Vec::new();
     for (part, edges, the_first, size, expected) in [
-        (&strip, 8, true, 3.0, Some("c4c351b719699b78")),
-        (&strip, 32, true, 1.0, Some("4f287e69bc34c392")),
+        (&strip, 8, true, 3.0, Some("6a074a9234d6eaf9")),
+        (&strip, 32, true, 1.0, Some("e3e32f6a3a77c4d3")),
         (&wide, 3, true, 3.0, None),
-        (&wide, 6, true, 3.0, Some("1d8e18afe396beac")),
-        (&wide, 6, false, 3.0, Some("854566c40112eb82")),
+        (&wide, 6, true, 3.0, Some("d19c355bb8ea638e")),
+        (&wide, 6, false, 3.0, Some("8c98595308dd1755")),
     ] {
         let built = part.build();
         let picks = from_a_cusp(&built, edges, the_first);

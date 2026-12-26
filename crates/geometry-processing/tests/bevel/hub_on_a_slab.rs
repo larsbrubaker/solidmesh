@@ -3,6 +3,10 @@
 //! slab's outline leaves the hub at (0, -r) and comes back to it at (0, r); where it leaves along the
 //! hub's own tangent, the slab's top narrows to a cusp there. The outline is the caller's, so the
 //! same hub takes straight sides, sides at an angle, a nose hugging the hub, or a side with a notch.
+//!
+//! Its corners come from `libm`, as library code's do, never from std's trig, which differs in the last
+//! bits between systems. The part mirrors itself, so its flat faces are cut into triangles between ears
+//! that tie, and one last bit there is another mesh; and tests pin what these parts are rounded to.
 
 use solidmesh::topology::{BevelEdgeGroup, BevelSelectionKind};
 use solidmesh_math::Vector3;
@@ -61,7 +65,7 @@ impl HubOnASlab {
         HubOnASlab {
             outline: (1..64)
                 .map(|k| {
-                    let (sine, cosine) = (std::f64::consts::PI * k as f64 / 64.0).sin_cos();
+                    let (sine, cosine) = libm::sincos(std::f64::consts::PI * k as f64 / 64.0);
                     ((40.0 + width) * sine, -40.0 * cosine)
                 })
                 .collect(),
@@ -81,7 +85,7 @@ impl HubOnASlab {
                         (0, 1) => (1.0, 0.0),
                         (0, 2) => (0.0, -1.0),
                         (0, 3) => (-1.0, 0.0),
-                        _ => (std::f64::consts::TAU * i as f64 / n as f64).sin_cos(),
+                        _ => libm::sincos(std::f64::consts::TAU * i as f64 / n as f64),
                     };
                     Vector3::new(radius * cosine, radius * sine, z)
                 })
@@ -91,7 +95,7 @@ impl HubOnASlab {
         // on the ground, then the slab's outline on the ground and at its top.
         let mut positions = ring(self.radius, self.slab);
         positions.extend(ring(
-            self.radius - (self.rise * self.lean.tan()),
+            self.radius - (self.rise * libm::tan(self.lean)),
             self.slab + self.rise,
         ));
         let far_half: Vec<usize> = (quarter..=3 * quarter).collect();
@@ -115,7 +119,7 @@ impl HubOnASlab {
             for z in [self.slab, self.slab + self.rise] {
                 positions.extend((0..POST_SIDES).map(|i| {
                     let turned = std::f64::consts::TAU * i as f64 / POST_SIDES as f64;
-                    let (sine, cosine) = turned.sin_cos();
+                    let (sine, cosine) = libm::sincos(turned);
                     Vector3::new(x - (radius * cosine), radius * sine, z)
                 }));
             }
@@ -204,7 +208,7 @@ impl BuiltHub {
         for (row, out, up) in [(1, 1.0, 0.0), (2, 1.5, 0.5), (3, 2.0, 0.0)] {
             for k in between.clone() {
                 let p = self.positions[root[k] as usize];
-                let grown = 1.0 + (out * width / p.x.hypot(p.y));
+                let grown = 1.0 + (out * width / libm::hypot(p.x, p.y));
                 rows[row][k] = self.positions.len() as i32;
                 self.positions
                     .push(Vector3::new(p.x * grown, p.y * grown, level + (up * width)));
